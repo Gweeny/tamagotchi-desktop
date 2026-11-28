@@ -135,7 +135,8 @@ function createCat(name, color, now = Date.now(), personality = null) {
     sick: false,
     dead: false,
     boarding: false,
-    history: []
+    history: [],
+    friends: {}              // chats rencontrés : clé -> { name, level (0-100), seen }
   };
   log(st, `Tu as adopté ${name}, un adorable chaton.`, now);
   return st;
@@ -366,6 +367,47 @@ function needIcon(st) {
 }
 
 // Vérifie qu'un état chargé depuis le disque a la bonne forme (et migre les anciennes versions)
+// ---- Amitié entre chats ----
+// Chaque chat se souvient des chats qu'il a rencontrés (clé : ami + nom du chat). L'amitié commence prudente
+// et monte avec le temps passé ensemble (environ 3 h ensemble pour être inséparables) et les jeux à deux.
+const FRIEND_MAX = 8;
+const FRIEND_PER_MIN = 0.6;
+const FRIEND_START = 5;
+const FRIEND_TIERS = [[70, 'besties', 'Inséparables'], [45, 'buddies', 'Copains'], [20, 'curious', 'Curieux'], [0, 'wary', 'Méfiants']];
+function friendTier(level) {
+  for (const [min, key, label] of FRIEND_TIERS) if (level >= min) return { key, label };
+  return { key: 'wary', label: 'Méfiants' };
+}
+function cleanFriends(st) {
+  if (!st.friends || typeof st.friends !== 'object' || Array.isArray(st.friends)) st.friends = {};
+  for (const [k, f] of Object.entries(st.friends)) {
+    if (k.length > 120 || !f || typeof f.name !== 'string' || !Number.isFinite(f.level)) { delete st.friends[k]; continue; }
+    f.level = clamp(f.level); f.name = f.name.slice(0, 20); if (!Number.isFinite(f.seen)) f.seen = 0;
+  }
+  const keys = Object.keys(st.friends);
+  if (keys.length > FRIEND_MAX) { // on oublie les rencontres les plus anciennes
+    keys.sort((a, b) => st.friends[b].seen - st.friends[a].seen).slice(FRIEND_MAX).forEach(k => delete st.friends[k]);
+  }
+  return st.friends;
+}
+// Ils ont passé du temps ensemble (ou joué) : l'amitié monte de delta
+function befriend(st, key, name, delta, now = Date.now()) {
+  if (typeof key !== 'string' || !key || key.length > 120 || typeof name !== 'string' || !name) return null;
+  const friends = cleanFriends(st);
+  const f = friends[key] || { name, level: FRIEND_START, seen: now };
+  f.name = name.slice(0, 20); f.level = clamp(f.level + (Number.isFinite(delta) ? delta : 0)); f.seen = now;
+  friends[key] = f;
+  cleanFriends(st);
+  return friends[key] || null;
+}
+// L'autre PC connaît une amitié plus avancée (rencontres précédentes chez lui) : on garde la plus haute
+function syncFriend(st, key, name, level, now = Date.now()) {
+  if (!Number.isFinite(level)) return null;
+  const f = befriend(st, key, name, 0, now);
+  if (f && level > f.level) f.level = clamp(level);
+  return f;
+}
+
 function isValidState(st) {
   if (!st || typeof st !== 'object') return false;
   if (st.version === 1 && st.needs && Array.isArray(st.history)) {
@@ -378,6 +420,7 @@ function isValidState(st) {
   if (Array.isArray(st.history) && st.history.length > HISTORY_MAX) st.history.length = HISTORY_MAX;
   if (st.personality === undefined) st.personality = null; // à choisir (on le demandera)
   if (st.version === 3 && !Array.isArray(st.poops)) { st.poops = []; st.nextPoopAt = nextPoopTime(st.lastUpdate); st.petSeconds = 0; }
+  cleanFriends(st);
   return st.version === 3
     && typeof st.name === 'string' && !!COLORS[st.color]
     && Number.isFinite(st.born) && Number.isFinite(st.lastUpdate) && Number.isFinite(st.fat)
@@ -388,5 +431,5 @@ function isValidState(st) {
 
 module.exports = {
   NEEDS, COLORS, GAMES, PERSONALITIES, createCat, update, act, expression, needIcon, isValidState, isNight,
-  stage, weightKg, bodyLabel
+  stage, weightKg, bodyLabel, befriend, syncFriend, friendTier, FRIEND_PER_MIN
 };

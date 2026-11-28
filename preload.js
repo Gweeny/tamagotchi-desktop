@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('desk', {
   onWeather: (cb) => ipcRenderer.on('weather', (_e, wx) => cb(wx)),
   onOthers: (cb) => ipcRenderer.on('others', (_e, list) => cb(list)),
   onSocial: (cb) => ipcRenderer.on('social', (_e, msg) => cb(msg)),
+  onFriendship: (cb) => ipcRenderer.on('friendship', (_e, f) => cb(f)),
   onAnim: (cb) => ipcRenderer.on('anim', (_e, name) => cb(name)),
   onGame: (cb) => ipcRenderer.on('game', (_e, name) => cb(name)),
   onTogglePanel: (cb) => ipcRenderer.on('toggle-panel', () => cb()),

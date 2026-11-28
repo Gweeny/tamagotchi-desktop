@@ -87,6 +87,11 @@
   /* ================= Objets ================= */
   #pouf { position: absolute; display: none; width: 160px; height: 59px; cursor: grab; }
   #pouf.leaving { opacity: .5; }
+  #friends { margin-top: 6px; font-size: 12px; }
+  #friends .fr { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  #friends .fr .bar { flex: 1; height: 7px; border-radius: 4px; background: #f0e4d6; overflow: hidden; }
+  #friends .fr .bar div { height: 100%; background: linear-gradient(90deg, #f7a1b5, #ef6f8e); }
+  #friends .fr .lbl { color: #8a6f5a; font-size: 11px; white-space: nowrap; }
   #pouf-front { position: absolute; display: none; pointer-events: none; z-index: 2; width: 112px; height: 160px; }
   #pouf-front.show { display: block; }
   #pouf-front .f-condo, #pouf-front .f-ball { display: none; }
@@ -229,6 +234,7 @@
     <div class="sub" id="p-age"></div>
     <div id="gauges"></div>
     <div id="status"></div>
+    <div id="friends"></div>
     <ul id="history"></ul>
   </div>
 

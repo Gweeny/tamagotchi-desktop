@@ -298,3 +298,27 @@ test('sommeil : la nuit il récupère 100 en 8 h, en sieste 20 par heure', () =>
   e.update(nap, at(0, 16));
   assert.ok(!nap.asleep, 'réveillé quand il est à 100');
 });
+
+test("amitié : d'abord méfiants, puis inséparables après quelques heures ensemble ; synchro entre les deux PC", () => {
+  const st = fresh();
+  const f = e.befriend(st, 'pc-lea:Moka', 'Moka', 0);
+  assert.strictEqual(e.friendTier(f.level).key, 'wary');
+  for (let min = 0; min < 70; min++) e.befriend(st, 'pc-lea:Moka', 'Moka', e.FRIEND_PER_MIN);
+  assert.strictEqual(e.friendTier(st.friends['pc-lea:Moka'].level).key, 'buddies', `70 min : ${st.friends['pc-lea:Moka'].level}`);
+  for (let min = 0; min < 110; min++) e.befriend(st, 'pc-lea:Moka', 'Moka', e.FRIEND_PER_MIN);
+  assert.strictEqual(e.friendTier(st.friends['pc-lea:Moka'].level).key, 'besties');
+  assert.ok(st.friends['pc-lea:Moka'].level <= 100);
+  // l'autre PC en sait plus : on garde la plus haute
+  const other = fresh();
+  e.syncFriend(other, 'pc-sam:Pixel', 'Pixel', 80);
+  assert.strictEqual(other.friends['pc-sam:Pixel'].level, 80);
+  e.syncFriend(other, 'pc-sam:Pixel', 'Pixel', 10);
+  assert.strictEqual(other.friends['pc-sam:Pixel'].level, 80);
+  // mémoire limitée, et une sauvegarde abîmée est nettoyée
+  for (let i = 0; i < 12; i++) e.befriend(st, 'pc' + i + ':Chat', 'Chat', 1, Date.now() + i);
+  assert.ok(Object.keys(st.friends).length <= 8);
+  st.friends = { bad: 3, ok: { name: 'Mimi', level: 999 } };
+  assert.ok(e.isValidState(st));
+  assert.deepStrictEqual(Object.keys(st.friends), ['ok']);
+  assert.strictEqual(st.friends.ok.level, 100);
+});

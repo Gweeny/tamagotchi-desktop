@@ -118,7 +118,9 @@ function view() {
     expr: engine.expression(cat),
     age: ageText(cat),
     need: engine.needIcon(cat),
-    history: cat.history.slice(0, 5)
+    history: cat.history.slice(0, 5),
+    friends: Object.values(cat.friends || {}).sort((a, b) => b.level - a.level).slice(0, 4)
+      .map(f => ({ name: f.name, level: Math.round(f.level), label: engine.friendTier(f.level).label }))
   };
 }
 
@@ -516,14 +518,49 @@ function openGuest(visitId, ownerId, ownerNick, catView, enter) {
   // Il rentre chez lui au bout de 10 min, et on prend régulièrement de ses nouvelles
   g.timer = setTimeout(() => sendGuestHome(visitId), VISIT_MS);
   g.poll = setInterval(async () => {
-    const r = await lan.send(ownerId, 'status', { visitId });
+    // Ils passent du temps ensemble : leur amitié grandit (seulement si mon chat est là)
+    const f = catHome() ? engine.befriend(cat, friendKey(g), g.view.name, engine.FRIEND_PER_MIN * GUEST_POLL_MS / 60000) : null;
+    const r = await lan.send(ownerId, 'status', { visitId, friendship: f ? { level: f.level, name: cat.name } : null });
     if (!r || !r.ok) { if (++g.fails >= 3 || (r && r.ok === false)) closeGuest(visitId); return; }
     g.fails = 0;
     const v = sanitizeGuest(r.cat, ownerNick);
     if (v) { g.view = v; if (!win.isDestroyed()) win.webContents.send('state', v); }
+    if (catHome() && Number.isFinite(r.friendship)) engine.syncFriend(cat, friendKey(g), g.view.name, r.friendship);
+    sendFriendship(g);
   }, GUEST_POLL_MS);
   win.on('closed', () => closeGuest(visitId));
   guests.set(visitId, g);
+}
+
+// ---- Amitié entre mon chat et un chat invité ----
+const catHome = () => !!(cat && !visit && !cat.dead && !cat.boarding);
+const friendKey = (g) => `${g.ownerId}:${g.view.name}`;
+// Prévient les deux fenêtres (mon chat, le chat invité) de leur niveau d'amitié
+function sendFriendship(g) {
+  if (!catHome() || !g || g.win.isDestroyed()) return;
+  const f = engine.befriend(cat, friendKey(g), g.view.name, 0);
+  if (!f) return;
+  const t = engine.friendTier(f.level);
+  const host = catWin();
+  if (host) host.webContents.send('friendship', { level: f.level, tier: t.key, label: t.label, mate: g.view.name });
+  g.win.webContents.send('friendship', { level: f.level, tier: t.key, label: t.label, mate: cat.name });
+}
+// Un moment partagé (jeu, toilette) : petit bonus d'amitié
+function friendBonus(g, delta) {
+  if (!catHome() || !g) return;
+  engine.befriend(cat, friendKey(g), g.view.name, delta);
+  sendFriendship(g);
+}
+// Bouton « Jouer ensemble » : mon chat court après l'invité, puis les rôles s'inversent (chat perché)
+function playTogether(visitId) {
+  const g = guests.get(visitId), host = catWin();
+  if (!g || !host || !catHome() || g.win.isDestroyed()) return;
+  if (g.displayId !== catDisplayId) { sendToCat('notice', `${cat.name} et ${g.view.name} ne sont pas sur le même écran`); return; }
+  if (cat.asleep) engine.act(cat, 'grab'); // il se réveille pour jouer
+  host.webContents.send('social', { from: visitId, type: 'tagchase' });
+  g.win.webContents.send('social', { from: 'host', type: 'tagrun' });
+  friendBonus(g, 1);
+  pushState();
 }
 
 const guestDisplay = (g) => screen.getAllDisplays().find(d => d.id === g.displayId) || screen.getPrimaryDisplay();
@@ -600,7 +637,16 @@ function startLan() {
     pushState();
     return { ok: true, icon: r.icon || null, anim: r.anim || null, cat: guestPayload() };
   };
-  lan.handlers.status = async (body, from) => (myVisit(body, from) && !cat.dead ? { ok: true, cat: guestPayload() } : { ok: false });
+  lan.handlers.status = async (body, from) => {
+    if (!myVisit(body, from) || cat.dead) return { ok: false };
+    let level = null;
+    const fr = body.friendship;
+    if (fr && typeof fr.name === 'string' && fr.name.length <= 20 && Number.isFinite(fr.level)) {
+      const f = engine.syncFriend(cat, `${from.id}:${fr.name}`, fr.name, Math.max(0, Math.min(100, fr.level)));
+      if (f) level = f.level;
+    }
+    return { ok: true, cat: guestPayload(), friendship: level };
+  };
   lan.handlers.return = async (body, from) => {
     if (!myVisit(body, from)) return { ok: false };
     endVisit();
@@ -696,6 +742,8 @@ function menuItems(fromTray) {
         { label: 'Avec la ficelle', click: () => startGame('wand') },
         { label: 'Le laisser jouer tout seul', click: () => startGame('solo') }
       ] },
+    ...[...guests.entries()].filter(([, g]) => g.displayId === catDisplayId && !g.win.isDestroyed()).map(([id, g]) => ({
+      label: `🐾 Jouer avec ${g.view.name}`, click: () => playTogether(id) })),
     { label: 'Caresser', click: act('pet') },
     { label: 'Brosser', click: startBrush },
     { label: cat.poops.length ? `Ramasser les crottes (${cat.poops.length})` : 'Nettoyer la litière', click: act('clean') },
@@ -719,6 +767,12 @@ function guestMenu(visitId) {
   if (!g) return [];
   return [
     { label: `${g.view.name}, le chat de ${g.ownerNick}`, enabled: false },
+    ...(catHome() ? (() => {
+      const f = engine.befriend(cat, friendKey(g), g.view.name, 0), t = engine.friendTier(f.level);
+      const hearts = '♥'.repeat(Math.round(f.level / 20)) + '♡'.repeat(5 - Math.round(f.level / 20));
+      return [{ label: `Amitié avec ${cat.name} : ${hearts} ${t.label}`, enabled: false },
+        { label: `🐾 Jouer avec ${cat.name}`, enabled: g.displayId === catDisplayId, click: () => playTogether(visitId) }];
+    })() : []),
     { type: 'separator' },
     { label: 'Caresser', click: () => guestCare(visitId, 'pet') },
     { label: 'Donner des croquettes', click: () => guestCare(visitId, 'feed-kibble') },
@@ -805,6 +859,7 @@ ipcMain.on('guest-ready', (e) => {
   const d = guestDisplay(guest.g), en = guest.g.enter;
   e.sender.send('enter', { side: en.side, y: en.y * d.bounds.height, vx: en.side === 'left' ? Math.abs(en.vx) : -Math.abs(en.vx), vy: en.vy, rot: 0 });
   e.sender.send('icon', 'heart');
+  setTimeout(() => sendFriendship(guest.g), 300);
 });
 
 // Le chat sort par un bord : un autre de mes écrans, chez l'ami, ou (invité) retour chez lui
@@ -941,9 +996,13 @@ ipcMain.on('pos', (e, p) => {
 ipcMain.on('social', (e, to, type) => {
   const me = mateOf(e.sender);
   const from = me && me.id;
-  if (!from || !['chased', 'crazy', 'zchase'].includes(type)) return;
+  if (!from || !['chased', 'crazy', 'zchase', 'tagchase', 'tagrun', 'tagged', 'groomme', 'groomdone'].includes(type)) return;
   const target = screenMates(me.displayId).find(m => m.id === to);
-  if (target) target.wc.send('social', { from, type });
+  if (!target) return;
+  target.wc.send('social', { from, type });
+  const guestId = from === 'host' ? to : from;
+  if (type === 'tagged') friendBonus(guests.get(guestId), 0.3);
+  if (type === 'groomdone') friendBonus(guests.get(guestId), 1.5);
 });
 
 ipcMain.on('cat-menu', (e) => {

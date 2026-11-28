@@ -70,7 +70,11 @@ let poufX = null;     // position du pouf (px, bord gauche) — seulement sur l'
 let poufDir = null;   // sinon : de quel côté se trouve l'écran du panier ('left' / 'right')
 let bedColor = 'vert';
 let bedKind = 'pouf'; // son lit : 'pouf' (coussin) ou 'tree' (arbre à chat)
-let napGoal = null;   // il change d'écran pour aller faire la sieste dans son panier
+let napGoal = null;
+// Amitié avec l'autre chat de l'écran (pendant une visite) : 0-100, envoyée par le processus principal
+const friend = { level: 0, tier: 'wary', mate: '' };
+const FRIEND_RANK = { wary: 0, curious: 1, buddies: 2, besties: 3 };
+const friendAtLeast = (tier) => FRIEND_RANK[friend.tier] >= FRIEND_RANK[tier];   // il change d'écran pour aller faire la sieste dans son panier
 const others = new Map(); // autres chats sur cet écran (visite) : id -> { x, y, cw, ch, faceLeft, pose, asleep, onPouf, t }
 const greeted = new Set();
 let rig = null;
@@ -147,7 +151,19 @@ window.desk.onOthers((list) => {
   const now = performance.now();
   for (const o of list) others.set(o.id, { ...o, t: now });
 });
+window.desk.onFriendship((f) => {
+  if (!f || !Number.isFinite(f.level)) return;
+  const up = FRIEND_RANK[f.tier] > FRIEND_RANK[friend.tier] && friend.mate === f.mate;
+  Object.assign(friend, { level: f.level, tier: FRIEND_RANK[f.tier] !== undefined ? f.tier : 'wary', mate: String(f.mate || '').slice(0, 20) });
+  if (up && here && !s.gone) { icon('heart', 2200); sparkleAt(catCenter(), s.y); } // leur amitié passe un cap
+  if (panel.style.display === 'block') renderPanel();
+});
 window.desk.onSocial(({ from, type }) => {
+  // Jeu à deux (chat perché) et toilette mutuelle : ils passent avant le sommeil léger (le bouton le réveille)
+  if (type === 'tagchase' || type === 'tagrun') { if (state && !state.dead && !game && !care) startTag(type === 'tagchase' ? 'chaser' : 'runner', from); return; }
+  if (type === 'tagged') { if (activity.name === 'tag') tagSwitch('chaser'); return; }
+  if (type === 'groomme') { if (state && !state.dead && !game && !care && !override) beGroomed(from); return; }
+  if (type === 'groomdone') { if (activity.name === 'groomed') { activity = { name: 'sit', until: performance.now() + 6000 }; icon('heart', 1500); renderLook(); } return; }
   if (!state || state.asleep || state.dead || game || care || override) return;
   const now = performance.now();
   // L'autre chat a un coup de folie : il s'y met aussi (s'il n'est pas trop fatigué)
@@ -419,7 +435,7 @@ function physics(dt) {
 }
 
 const now2 = () => performance.now();
-const isMoving = () => ['walk', 'run', 'chase', 'flee', 'hunt', 'crazy'].includes(activity.name) || (activity.name === 'script' && activity.steps[activity.i] && ('walk' in activity.steps[activity.i] || 'exit' in activity.steps[activity.i]));
+const isMoving = () => ['walk', 'run', 'chase', 'flee', 'hunt', 'crazy', 'tag'].includes(activity.name) || (activity.name === 'script' && activity.steps[activity.i] && ('walk' in activity.steps[activity.i] || 'exit' in activity.steps[activity.i]));
 
 // Petit saut (avec étirement au décollage)
 function hop(vy, vx) {
@@ -445,7 +461,8 @@ function sideEdge(side) {
   s.x = side === 'left' ? 0 : W - cw;
   s.vx = (side === 'left' ? 1 : -1) * speed * BOUNCE;
   s.vrot = -s.vrot * 0.5;
-  if (isMoving() && activity.name !== 'script' && activity.name !== 'crazy') activity.until = 0;
+  if (isMoving() && !['script', 'crazy', 'tag'].includes(activity.name)) activity.until = 0;
+  if (activity.name === 'tag') activity.target = null; // coincé contre le bord : il repart de l'autre côté
 }
 
 function handOff(side, kind) {
@@ -462,7 +479,7 @@ function handOff(side, kind) {
 // =====================================================================
 //  Comportement : calme par défaut, routines visuelles, vie à deux
 // =====================================================================
-const canSocialize = () => state && !state.asleep && !state.dead && !game && !care && !override && activity.name !== 'script';
+const canSocialize = () => state && !state.asleep && !state.dead && !game && !care && !override && !['script', 'tag', 'groomed', 'crazy'].includes(activity.name);
 
 function think(now) {
   if (!state || state.dead || state.boarding || override || game || (care && care.mode !== 'love')) return;
@@ -525,6 +542,8 @@ function think(now) {
       if (now > activity.nextFlip) { s.faceLeft = !s.faceLeft; activity.nextFlip = now + 380; }
       if (now > activity.until) { activity = { name: 'sit', until: now + 6000 }; renderLook(); }
       return;
+    case 'tag': tagTick(now); return;
+    case 'groomed': s.vx = 0; if (now > activity.until) { activity = { name: 'sit', until: now + 5000 }; renderLook(); } return;
     case 'chase': case 'flee': {
       const o = others.get(activity.id || activity.from);
       if (!o || now > activity.until) { if (o) cuddle(); else nextActivity(now); return; } // puis retour au panier, ensemble
@@ -570,8 +589,18 @@ function nextActivity(now) {
     dramatic: { loaf: 6, sit: 2, walk: 0.3 },
     dying: { loaf: 1 }
   }[tier] || { sit: 1 };
-  if (others.size && n.energy > 30 && ['ecstatic', 'happy', 'smile', 'grumpy'].includes(tier) && ![...others.values()][0].asleep) w.chase = 1.5;
-  if (others.size) { w.cuddle = 4; if (w.walk) w.walk *= 0.4; if (w.crazy) w.crazy *= 0.5; }
+  const mateAwake = others.size && ![...others.values()][0].asleep;
+  const playful = mateAwake && n.energy > 30 && ['ecstatic', 'happy', 'smile', 'grumpy'].includes(tier);
+  if (others.size) {
+    // Méfiants : ils s'observent de loin. Curieux : ils se reniflent, petites courses. Copains : jeux à deux, câlins.
+    // Inséparables : en plus, ils se font la toilette l'un l'autre.
+    if (playful && friendAtLeast('curious')) w.chase = friendAtLeast('buddies') ? 1.5 : 0.6;
+    if (playful && friendAtLeast('buddies')) w.tag = 1.2;
+    if (mateAwake && friendAtLeast('besties') && myGroomTurn()) w.allogroom = 1.5;
+    w.cuddle = friendAtLeast('buddies') ? 4 : friendAtLeast('curious') ? 1.5 : 0;
+    if (!friendAtLeast('curious')) w.watchmate = 3;
+    if (w.walk) w.walk *= 0.4; if (w.crazy) w.crazy *= 0.5;
+  }
   // Petites occupations quand il est seul dans son coin (au lieu de rester assis à te regarder)
   if (['ecstatic', 'happy', 'smile', 'grumpy'].includes(tier)) {
     w.sniff = 1; w.bug = tier === 'grumpy' ? 0.2 : 0.7; w.tail = state.stage === 'kitten' ? 0.5 : 0.2;
@@ -604,6 +633,11 @@ function nextActivity(now) {
     case 'join': { const side = catCenter() < mate.x + mate.cw / 2 ? -1 : 1;
       activity = { name: 'walk', target: clamp(mate.x + mate.cw / 2 + side * (mate.cw * 0.5 + cw * 0.5 + 10) - cw / 2, 10, W - cw - 10), until: now + 15000 }; break; }
     case 'sniff': sniffAround(); break;
+    case 'tag': { const id = [...others.keys()][0]; startTag('chaser', id); window.desk.social(id, 'tagrun'); break; }
+    case 'allogroom': groomMate(); break;
+    case 'watchmate': { const o = [...others.values()][0]; // méfiant : il garde ses distances et l'observe
+      if (o) s.faceLeft = o.x + o.cw / 2 < catCenter();
+      activity = { name: Math.random() < 0.5 ? 'sit' : 'loaf', until: now + rand(12000, 25000) }; break; }
     case 'treeball': if (!playTreeBall()) activity = { name: 'sit', until: now + 10000 }; break;
     case 'perch': { const p = sharedPouf();
       if (p && p.kind === 'tree') script([...bedSteps(p, Math.random() < 0.7 ? 'top' : 'mid'), { pose: 'sit', ms: rand(15000, 35000) }, { pose: Math.random() < 0.5 ? 'groom' : 'sit', ms: rand(4000, 8000) }]);
@@ -808,12 +842,97 @@ function crazyTick(now) {
 // Saluer un autre chat : il va à côté de lui, se tourne vers lui, petit bisou de nez
 function greet(id, o) {
   const side = (s.x + cw / 2) < (o.x + o.cw / 2) ? -1 : 1;
-  const x = clamp(o.x + o.cw / 2 + side * (o.cw * 0.45 + cw * 0.45) - cw / 2, 0, W - cw);
-  script([
+  const wary = !friendAtLeast('curious');
+  const gap = wary ? 1.1 : 0.45; // méfiant : il s'approche moins près
+  const x = clamp(o.x + o.cw / 2 + side * (o.cw * gap + cw * gap) - cw / 2, 0, W - cw);
+  script(wary ? [
+    { walk: x, slow: true },
+    { fn: () => { s.faceLeft = side > 0; } },
+    { pose: 'sniff', ms: 1600, face: { eyes: 'open', mouth: 'o' }, onStart: () => icon('question', 1400) },
+    { pose: 'sit', ms: 2500, face: { eyes: 'open' } }
+  ] : [
     { walk: x },
     { fn: () => { s.faceLeft = side > 0; } },
     { pose: 'sit', ms: 1800, face: { eyes: 'joy', mouth: 'smile' }, cls: ['love'], onStart: () => icon('heart', 1500) }
   ]);
+}
+
+// ---- Jeu à deux : chat perché ! L'un court après l'autre ; quand il l'attrape, petite bagarre pour rire
+//      (tous les deux sur le dos), puis les rôles s'inversent ----
+function startTag(role, id) {
+  stopScript(); s.onPouf = false;
+  const now = performance.now();
+  activity = { name: 'tag', role, id, until: now + 22000, wrestleUntil: 0, waitUntil: role === 'chaser' ? now + 700 : 0, target: null };
+  icon(role === 'chaser' ? 'sparkle' : 'surprise', 900);
+  renderLook();
+}
+function tagSwitch(role) { // il vient d'être attrapé : bagarre, puis c'est à lui de courir après l'autre
+  const now = performance.now();
+  Object.assign(activity, { role, wrestleUntil: now + 1100, waitUntil: now + 2300, target: null }); // il compte un peu : l'autre prend de l'avance
+  s.vx = 0;
+}
+function tagTick(now) {
+  const a = activity, o = others.get(a.id);
+  if (!o || now > a.until) { // fin de la partie : essoufflés, ils se posent (ensemble s'ils sont copains)
+    pulse('yawning', 1400);
+    if (o && friendAtLeast('buddies')) cuddle([{ pose: 'sit', ms: 1500, face: { eyes: 'open', lids: 'tired', mouth: 'o' } }]);
+    else activity = { name: 'sit', until: now + 8000 };
+    renderLook();
+    return;
+  }
+  if (!s.onFloor) return;
+  if (now < a.wrestleUntil || now < a.waitUntil) { s.vx *= 0.85; return; }
+  const ox = o.x + o.cw / 2, me = s.x + cw / 2;
+  const top = RUN * 0.95 * speedK();
+  if (a.role === 'chaser') {
+    s.vx += (Math.sign(ox - me) * top - s.vx) * 0.12;
+    if (Math.abs(ox - me) < (cw + o.cw) * 0.32) { // attrapé !
+      window.desk.social(a.id, 'tagged');
+      icon('note', 900);
+      Object.assign(a, { role: 'runner', wrestleUntil: now + 1100, waitUntil: now + 1100, target: null });
+      s.vx = 0;
+    }
+  } else { // il file à l'autre bout, en zigzaguant quand il est coincé
+    if (a.target === null || Math.abs(a.target - me) < 30) a.target = ox < me ? clamp(me + 260 + Math.random() * 300, cw / 2, W - cw / 2) : clamp(me - 260 - Math.random() * 300, cw / 2, W - cw / 2);
+    if (Math.abs(a.target - me) < 40 && Math.abs(ox - me) < 200) a.target = ox < me ? cw / 2 : W - cw / 2;
+    s.vx += (Math.sign(a.target - me) * top * 1.05 - s.vx) * 0.12;
+    if (Math.random() < 0.006) hop(380, s.vx);
+  }
+}
+
+// ---- Toilette mutuelle (inséparables) : chacun son tour ----
+// Le tour est retenu dans le stockage de l'app (partagé par la fenêtre de mon chat et celle du chat invité)
+const myGroomId = () => (GUEST ? 'guest' : 'host');
+function myGroomTurn() {
+  try {
+    const last = JSON.parse(localStorage.getItem('allogroom') || 'null');
+    if (!last) return !GUEST; // la première fois, c'est le chat de la maison qui commence
+    return last.by !== myGroomId() && Date.now() - last.at > 4 * 60000;
+  } catch { return false; }
+}
+function groomMate() {
+  const id = [...others.keys()][0], o = others.get(id);
+  if (!o) return;
+  const side = (s.x + cw / 2) < (o.x + o.cw / 2) ? -1 : 1;
+  const x = clamp(o.x + o.cw / 2 + side * (o.cw * 0.3 + cw * 0.3) - cw / 2, 0, W - cw);
+  try { localStorage.setItem('allogroom', JSON.stringify({ by: myGroomId(), at: Date.now() })); } catch {}
+  const calm = { eyes: 'closed', mouth: 'smile' };
+  script([
+    { walk: x },
+    { fn: () => { s.faceLeft = side > 0; window.desk.social(id, 'groomme'); } },
+    { pose: 'lick', ms: 4500, face: calm, cls: ['purr'] },
+    { pose: 'sit', ms: 700, face: calm },
+    { pose: 'lick', ms: 4500, face: calm, cls: ['purr'] },
+    { fn: () => window.desk.social(id, 'groomdone') },
+    { pose: 'sit', ms: 2000, face: { eyes: 'joy', mouth: 'smile' }, cls: ['love'] }
+  ]);
+}
+function beGroomed(from) { // l'autre lui fait sa toilette : il se laisse faire en ronronnant
+  stopScript(); s.vx = 0;
+  const o = others.get(from);
+  if (o) s.faceLeft = o.x + o.cw / 2 > catCenter(); // il lui tourne un peu le dos
+  activity = { name: 'groomed', until: performance.now() + 14000 };
+  renderLook();
 }
 
 // Le panier : le mien (écran maison) ou celui de l'autre chat (je suis invité chez lui)
@@ -827,7 +946,7 @@ function poufSlot(p) { return clamp(p.x + p.w / 2 + (GUEST ? 1 : -1) * p.w * 0.1
 
 // Où dormir dans l'arbre : en haut ou dans la niche (au hasard) ; à deux, l'hôte en haut et l'invité dans la niche
 function restSpot() {
-  if (others.size) return GUEST ? 'condo' : 'top';
+  if (others.size) return friendAtLeast('buddies') ? 'top' : GUEST ? 'condo' : 'top'; // copains : ensemble en haut
   return Math.random() < 0.7 ? 'top' : 'condo';
 }
 const spotCx = (spot) => (spot === 'mid' ? BEDS.tree.pivot.x - cw * 0.3 : BEDS.tree.spots[spot].cx); // au milieu : la balle devant sa patte
@@ -836,11 +955,17 @@ const spotCx = (spot) => (spot === 'mid' ? BEDS.tree.pivot.x - cw * 0.3 : BEDS.t
 function bedSteps(p, spot, opts = {}) {
   const face = () => { if (opts.face !== undefined) s.faceLeft = opts.face; };
   if (p.kind !== 'tree') {
+    if (GUEST && others.size && !friendAtLeast('buddies')) { // pas encore copains : il dort à côté du coussin, pas dedans
+      const fx = clamp(p.x + p.w + 6, 0, W - cw);
+      return [{ walk: fx, slow: opts.slow }, { fn: () => { s.faceLeft = true; } }];
+    }
     const x = opts.slot ? poufSlot(p) : p.x + p.w / 2 - cw / 2;
     return [{ walk: x, slow: opts.slow }, { fn: () => { s.onPouf = true; s.spotKind = 'pouf'; s.spot = null; face(); } }];
   }
   if (s.onPouf && s.spotKind === 'tree' && s.spot === spot) return [{ fn: face }]; // il y est déjà
-  const tx = clamp(p.x + spotCx(spot) - cw / 2, 0, W - cw);
+  // À deux en haut : chacun sa moitié, blottis l'un contre l'autre
+  const pair = spot === 'top' && others.size && opts.slot ? (GUEST ? 1 : -1) * cw * 0.24 : 0;
+  const tx = clamp(p.x + spotCx(spot) + pair - cw / 2, 0, W - cw);
   const fromLeft = s.x + cw / 2 < p.x + spotCx(spot);
   const run = spot === 'condo' ? 45 : 80;
   let runX = tx + (fromLeft ? -1 : 1) * run;
@@ -1068,6 +1193,8 @@ function currentPose() {
   switch (activity.name) {
     case 'walk': return 'walk';
     case 'run': case 'chase': case 'flee': return 'run';
+    case 'tag': return now2() < activity.wrestleUntil ? 'roll' : Math.abs(s.vx) > 40 ? 'run' : 'crouch';
+    case 'groomed': return 'loaf';
     case 'crazy': return now2() < activity.spinUntil ? 'stand' : Math.abs(s.vx) > 30 ? 'run' : 'crouch';
     case 'hunt': return 'crouch';
     case 'spin': case 'tailchase': return 'stand';
@@ -1251,7 +1378,7 @@ function renderLook() {
   c.toggle('dirty', n.clean < LOW && !state.dead);
   c.toggle('big-pupils', awake && (tier === 'dramatic' || !!game || ['hunt', 'flee', 'crazy'].includes(activity.name)));
   c.toggle('zoomies', awake && activity.name === 'crazy');
-  const extra = (override && override.cls) || (st && st.cls) || (care && care.cls) || (activity.name === 'knead' ? ['purr'] : []);
+  const extra = (override && override.cls) || (st && st.cls) || (care && care.cls) || (['knead', 'groomed'].includes(activity.name) ? ['purr'] : []);
   for (const k of ['love', 'purr', 'lick']) c.toggle(k, extra.includes(k));
 
   let eyes = 'open', lids = 'none', brows = 'none', mouth = 'smile';
@@ -1272,6 +1399,8 @@ function renderLook() {
     if (activity.name === 'nap') { eyes = 'closed'; mouth = 'smile'; }
     if (activity.name === 'crazy') { eyes = 'open'; lids = 'none'; brows = 'none'; mouth = 'smile'; }
     if (activity.name === 'tailchase') { eyes = 'open'; lids = 'none'; mouth = 'o'; }
+    if (activity.name === 'tag') { eyes = 'open'; lids = 'none'; brows = 'none'; mouth = 'big'; }
+    if (activity.name === 'groomed') { eyes = 'closed'; mouth = 'smile'; }
     if (state.sick && tier !== 'dying') { brows = 'sad'; if (mouth === 'smile' || mouth === 'big') mouth = 'flat'; }
     if (n.energy < LOW && lids === 'none' && eyes === 'open' && !game) lids = 'tired';
     if (fx.blinking && eyes === 'open') eyes = 'closed';
@@ -1965,6 +2094,7 @@ function closePanel() {
 }
 panel.querySelector('.close').addEventListener('click', closePanel);
 
+const friendLabel = (lv) => (lv >= 70 ? 'Inséparables' : lv >= 45 ? 'Copains' : lv >= 20 ? 'Curieux' : 'Méfiants');
 function renderPanel() {
   if (!state) return;
   $('p-name').textContent = state.name;
@@ -1983,6 +2113,15 @@ function renderPanel() {
     state.boarding ? '🏡 En pension' :
     state.asleep ? '💤 Dort' :
     (state.sick ? '🤒 Malade · ' : '') + TIER_LABEL[state.expr.tier] + (state.poops && state.poops.length ? ` · 💩 ×${state.poops.length}` : '');
+  // Amitiés : l'autre chat de l'écran en premier (visite en cours), puis ceux qu'il a déjà rencontrés
+  const list = [...(state.friends || [])];
+  if (others.size && friend.mate && !list.some(f => f.name === friend.mate)) list.unshift({ name: friend.mate, level: Math.round(friend.level), label: '' });
+  $('friends').replaceChildren(...list.slice(0, 4).map(f => {
+    const row = el('div', 'fr'), bar = el('div', 'bar'), fill = el('div');
+    fill.style.width = f.level + '%'; bar.append(fill);
+    row.append(el('span', '', `🐾 ${f.name}`), bar, el('span', 'lbl', f.label || friendLabel(f.level)));
+    return row;
+  }));
   $('history').replaceChildren(...state.history.map(h => {
     const li = el('li');
     li.append(el('time', '', new Date(h.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), document.createTextNode(h.text));
