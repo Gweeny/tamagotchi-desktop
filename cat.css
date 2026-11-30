@@ -93,7 +93,7 @@
 @keyframes sniff { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-1px); } 60% { transform: translateY(.6px); } }
 .cat.pose-squat .head { transform: translate(0, 5px); }
 .cat.pose-beg .head { transform: translate(0, -3px); }
-.cat.pose-roll .head { transform: translate(-18px, 30px) rotate(-24deg) scale(.92); }
+.cat.pose-roll .head { transform: translate(-24px, 16px) rotate(-84deg) scale(.8); }
 .cat .head-inner { transform-origin: 50% 90%; }
 
 /* ---------- Corps de profil (les pattes sont animées par rig.js) ---------- */
@@ -124,8 +124,9 @@
 /* Câlin : il se penche vers la main, la queue dressée */
 .cat.pose-lean .body-side { transform: rotate(-4deg); transform-origin: 20% 100%; }
 .cat.pose-lean .tail-side { animation: none; transform: rotate(-38deg); }
-/* Sur le dos */
-.cat.pose-roll .body-side { transform: translateY(17px) rotate(180deg) scaleX(-1); transform-origin: 50% 50%; }
+/* Sur le dos : le ventre en l'air, la tête posée sur le côté (il regarde vers le haut),
+   les pattes avant du côté de la tête, les pattes arrière qui pédalent */
+.cat.pose-roll .body-side { transform: translate(-6px, 8px) rotate(180deg); transform-origin: 50% 50%; }
 .cat.pose-roll .tail-side { display: none; }
 /* Pétrit (fait du pain) : pattes avant qui alternent */
 .cat.pose-knead .knead { animation: knead .55s ease-in-out infinite; transform-origin: 50% 100%; }

@@ -965,7 +965,7 @@ function bedSteps(p, spot, opts = {}) {
   if (s.onPouf && s.spotKind === 'tree' && s.spot === spot) return [{ fn: face }]; // il y est déjà
   // À deux en haut : chacun sa moitié, blottis l'un contre l'autre
   const pair = spot === 'top' && others.size && opts.slot ? (GUEST ? 1 : -1) * cw * 0.24 : 0;
-  const tx = clamp(p.x + spotCx(spot) + pair - cw / 2, 0, W - cw);
+  const tx = clamp(p.x + spotCx(spot) + pair + (opts.dx || 0) - cw / 2, 0, W - cw);
   const fromLeft = s.x + cw / 2 < p.x + spotCx(spot);
   const run = spot === 'condo' ? 45 : 80;
   let runX = tx + (fromLeft ? -1 : 1) * run;
@@ -1777,8 +1777,8 @@ function playTreeBall() {
   const eyes = { eyes: 'open', mouth: 'o' };
   const swat = () => ({ pose: 'swat', ms: 600, face: eyes, lookAt: treeBallPos, onStart: pushTreeBall });
   const watch = (ms) => ({ pose: 'sit', ms, face: eyes, lookAt: treeBallPos });
-  const steps = [...bedSteps(p, 'mid', { face: false }), watch(900)];
   const kind = Math.random();
+  const steps = [...bedSteps(p, 'mid', { face: false, dx: kind >= 0.4 && kind < 0.7 ? cw * 0.34 : 0 }), watch(900)];
   if (kind < 0.4) { // assis : coups de patte
     const n = 3 + Math.floor(Math.random() * 4);
     for (let i = 0; i < n; i++) steps.push(swat(), watch(rand(500, 1600)));
@@ -1808,7 +1808,8 @@ const ROPE = 120;
 function startGame(name) {
   if (!here || s.gone || !state) return;
   endGame(false); endCare(false); stopScript();
-  override = null; s.onPouf = false;
+  override = null;
+  if (!(s.onPouf && s.spotKind === 'tree')) s.onPouf = false; // dans l'arbre : il en redescend en sautant (updateGame)
   game = { name, phase: 'wait', since: performance.now(), lastAction: performance.now(), pose: null, happy: false, engaged: false, catchUntil: 0 };
   const mp = mouthPoint();
   if (name === 'ball') {
@@ -1865,6 +1866,15 @@ function jumpTo(x, y) {
 function updateGame(dt, now) {
   if (!game) return;
   if (s.gone || state.asleep) { endGame(true); return; }
+  // Il est dans son arbre (ou en train d'y sauter) : il en redescend d'abord, d'un bond vers le jeu
+  if (s.leap) return;
+  if (s.onPouf && s.spotKind === 'tree') {
+    if (highSpot()) {
+      const tx = game.name === 'ball' ? ball.x : game.name === 'wand' ? (mouse.inside ? mouse.x : W / 2) : mouseToy.x;
+      leapDown(tx < catCenter() ? -1 : 1);
+    } else s.onPouf = false; // la niche : il en sort simplement
+    return;
+  }
   game.engaged = false; game.pose = null; game.happy = false;
   if (game.name === 'ball') updateBall(dt, now);
   else if (game.name === 'wand') updateWand(dt, now);
