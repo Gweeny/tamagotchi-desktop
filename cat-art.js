@@ -160,8 +160,10 @@
         <ellipse cx="80.5" cy="41" rx="7.3" ry="7.8" fill="none" stroke="#1d1820" stroke-width=".8" opacity=".7"/>
         <path class="lash" stroke-width="1.5" d="M52.2 40.4 Q53.6 33.2 60.6 33.2 M52.4 39.6 L50.2 37.6 M87.8 40.4 Q86.4 33.2 79.4 33.2 M87.6 39.6 L89.8 37.6"/>
       </g>
-      <g class="lids-tired" clip-path="url(#clip-eyes)"><rect class="lid" x="50" y="32" width="40" height="8.8"/></g>
-      <path class="lids-tired lash" d="M52.4 40.8 H66.6 M73.4 40.8 H87.6"/>
+      <!-- fatigué (version mignonne) : une paupière douce couleur pelage descend sur le haut des yeux,
+           un trait fin brun clair ; les grands yeux brillants restent bien visibles dessous -->
+      <g class="lids-tired" clip-path="url(#clip-eyes)"><path class="lid" d="M50 31 H68.5 V37.6 Q59.5 42.6 50 37.6 Z M71.5 31 H90 V37.6 Q80.5 42.6 71.5 37.6 Z"/></g>
+      <path class="lids-tired" d="M51.6 37.8 Q59.5 42.4 67.4 37.8 M72.6 37.8 Q80.5 42.4 88.4 37.8" stroke="#7a4b33" stroke-opacity=".75" stroke-width="1" fill="none" stroke-linecap="round"/>
       <g class="lids-grumpy" clip-path="url(#clip-eyes)"><path class="lid" d="M51 32 H68 V42 L51 38.8 Z M72 42 L89 38.8 V32 H72 Z"/></g>
       <path class="lids-grumpy lash" d="M52.3 38.9 L66.8 41.8 M73.2 41.8 L87.7 38.9"/>
       <g class="lids-dying" clip-path="url(#clip-eyes)"><path class="lid" d="M51 32 H68 V40.8 L51 43.4 Z M72 40.8 L89 43.4 V32 H72 Z"/></g>

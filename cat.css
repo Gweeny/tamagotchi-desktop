@@ -260,3 +260,7 @@
 .bug { position: absolute; width: 22px; height: 18px; pointer-events: none; z-index: 3; }
 .bug .wing { transform-origin: 50% 100%; animation: flap .14s ease-in-out infinite alternate; transform-box: fill-box; }
 @keyframes flap { from { transform: scaleX(1); } to { transform: scaleX(.25); } }
+
+/* Fatigué : de temps en temps, un clignement lent et doux (il a sommeil) */
+.cat .lids-tired { animation: drowsy 5s ease-in-out infinite; }
+@keyframes drowsy { 0%, 70%, 100% { transform: translateY(0); } 80%, 84% { transform: translateY(2.2px); } }

@@ -338,6 +338,7 @@ function tick(now) {
   if (game) updateGame(dt, now);
   if (care) updateCare(dt, now);
   if (!s.dragging && !s.gone) {
+    followBed(dt);
     think(now);
     physics(dt);
   }
@@ -355,6 +356,23 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
+
+// On déplace son lit (coussin ou arbre) alors qu'il est dessus : il est emporté avec, tranquillement ;
+// si on le bouge brusquement (ou si c'est le lit de l'hôte, pour un chat invité), il saute en bas, surpris
+let lastBedX = null;
+function followBed(dt) {
+  const p = sharedPouf();
+  const x = p ? p.x : null;
+  if (s.onPouf && !s.leap && x !== null && lastBedX !== null && x !== lastBedX) {
+    const dx = x - lastBedX;
+    if (GUEST || Math.abs(dx) / Math.max(dt, 0.008) > 900) {
+      icon('surprise', 900);
+      if (highSpot()) leapDown(dx > 0 ? -1 : 1); // il saute du côté opposé au mouvement
+      else s.onPouf = false;
+    } else s.x += dx;
+  }
+  lastBedX = x;
+}
 
 const groundY = () => floorY - (s.onPouf ? spotLift() : 0);
 const liftOf = (spot) => BEDS.tree.spots[spot].lift;
@@ -1308,6 +1326,7 @@ function updateLook(now) {
   if (['sleep', 'roll', 'groom', 'eat', 'drink'].includes(shownPose)) target = { lx: 0, ly: 0, tilt: 0 };
   if (shownPose === 'sniff') target = { lx: 0, ly: 2, tilt: 0 }; // le nez au sol
   if (shownPose === 'lick') target = { lx: 0, ly: 0, tilt: 0 };
+  if (cat.dataset.lids === 'tired') target.ly = Math.max(target.ly, 0.6); // fatigué : le regard un peu plus bas, tout doux
   look.lx += (target.lx - look.lx) * 0.2; look.ly += (target.ly - look.ly) * 0.2; look.tilt += (target.tilt - look.tilt) * 0.1;
   cat.style.setProperty('--lx', look.lx.toFixed(2));
   cat.style.setProperty('--ly', look.ly.toFixed(2));
