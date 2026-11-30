@@ -1222,7 +1222,7 @@ function currentPose() {
   }
 }
 
-let shownPose = '';
+let shownPose = 'sit'; // la page démarre avec la classe pose-sit (index.html) : on la connaît, sinon elle resterait collée
 function setPose(p) {
   if (p === shownPose) return;
   cat.classList.remove('pose-' + shownPose);
