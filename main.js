@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -27,6 +27,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'tamagotchi-desktop' +
 const gotLock = PROFILE || app.requestSingleInstanceLock(); // une seule app à la fois
 if (!gotLock) app.quit();
 
+const IDLE_RECOVER_S = 10 * 60; // absence au-delà de laquelle on refait les fenêtres au retour
 const windows = new Map(); // id de l'écran -> fenêtre transparente
 let catDisplayId = null;   // écran où se trouve le chat
 let cat = null;            // état du chat (null tant qu'il n'a pas été créé)
@@ -1035,6 +1036,26 @@ app.whenReady().then(() => {
   screen.on('display-added', rebuild);
   screen.on('display-removed', rebuild);
   screen.on('display-metrics-changed', (_e, _d, changed) => { if (changed.includes('bounds')) rebuild(); });
+
+  // Écran éteint, veille, verrouillage : sous Windows, le pilote graphique peut se réinitialiser et
+  // nos fenêtres transparentes plein écran deviennent opaques (on ne voit plus que le chat).
+  // On les refait à neuf au retour de l'utilisateur.
+  const recover = (why) => {
+    console.log('Fenêtres refaites :', why);
+    for (const id of [...guests.keys()]) sendGuestHome(id); // l'invité rentre (sa fenêtre serait opaque aussi)
+    rebuild();
+  };
+  app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU') recover('GPU ' + d.reason); });
+  powerMonitor.on('resume', () => recover('sortie de veille'));
+  powerMonitor.on('unlock-screen', () => recover('session déverrouillée'));
+  // Écran juste éteint (ni veille ni verrouillage) : aucun événement, alors on surveille l'inactivité.
+  // Longtemps sans souris ni clavier (l'écran s'est sûrement éteint), puis il revient : on refait.
+  let wasIdle = 0;
+  setInterval(() => {
+    const idle = powerMonitor.getSystemIdleTime(); // secondes
+    if (idle >= IDLE_RECOVER_S) wasIdle = idle;
+    else if (wasIdle && idle < 5) { wasIdle = 0; recover('retour après une longue absence'); }
+  }, 3000);
 
   createTray();
   applyAutoStart();
