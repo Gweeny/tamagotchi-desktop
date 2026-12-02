@@ -118,6 +118,12 @@
   @keyframes kibble { to { opacity: 0; } }
   #food.empty .k { opacity: 0; }
   #treat { position: absolute; display: none; pointer-events: none; }
+  #bottle { position: absolute; display: none; pointer-events: none; z-index: 5; }
+  #bottle .milk { transform-box: fill-box; transform-origin: 100% 50%; }
+  #bottle.drinking .milk { animation: milk-down 4.6s linear forwards; }
+  @keyframes milk-down { from { transform: scaleX(1); } to { transform: scaleX(.12); } }
+  #bottle.drinking svg { animation: suckle .45s ease-in-out infinite; }
+  @keyframes suckle { 0%, 100% { translate: 0 0; } 50% { translate: -1.5px 0; } }
   #pill { position: absolute; display: none; pointer-events: none; }
   #pill.fly { display: block; animation: pill .6s ease-in forwards; }
   @keyframes pill { from { transform: translate(var(--fx), var(--fy)) rotate(0); } to { transform: translate(0, 0) rotate(540deg); opacity: .2; } }
@@ -162,6 +168,7 @@
   <div id="vet" class="prop"></div>
   <div id="pill"></div>
   <div id="treat"></div>
+  <div id="bottle"></div>
   <div id="fx-layer"></div>
 
   <div id="cat" class="cat hit pose-sit" data-eyes="open" data-lids="none" data-brows="none" data-mouth="smile"></div>

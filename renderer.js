@@ -41,10 +41,11 @@ const svg = () => cat.querySelector('svg');
 const bubble = $('bubble'), zzz = $('zzz'), panel = $('panel'), grave = $('grave'), pension = $('pension');
 const ballEl = $('ball'), wandEl = $('wand'), toyMouseEl = $('toy-mouse'), hintEl = $('game-hint'), tagEl = $('tag');
 const poufFrontEl = $('pouf-front'); poufFrontEl.innerHTML = window.CAT_PROPS.treeFront;
+const bottleEl = $('bottle');
 const poufEl = $('pouf'), waterEl = $('water'), foodEl = $('food'), treatEl = $('treat'), vetEl = $('vet'), pillEl = $('pill');
 const brushEl = $('brush-cursor'), handEl = $('hand-cursor'), poopsEl = $('poops'), fxLayer = $('fx-layer');
 // Les objets sont dessinés dans cat-art.js
-for (const [el, key] of [[waterEl, 'water'], [foodEl, 'food'], [treatEl, 'treat'], [vetEl, 'vet'], [pillEl, 'pill'], [brushEl, 'brush'], [handEl, 'hand']]) {
+for (const [el, key] of [[bottleEl, 'bottle'], [waterEl, 'water'], [foodEl, 'food'], [treatEl, 'treat'], [vetEl, 'vet'], [pillEl, 'pill'], [brushEl, 'brush'], [handEl, 'hand']]) {
   el.innerHTML = window.CAT_PROPS[key];
 }
 
@@ -168,7 +169,7 @@ window.desk.onSocial(({ from, type }) => {
   const now = performance.now();
   // L'autre chat a un coup de folie : il s'y met aussi (s'il n'est pas trop fatigué)
   if (type === 'crazy') {
-    if (activity.name === 'crazy' || state.needs.energy < 25) return;
+    if (activity.name === 'crazy' || state.needs.energy < 25 || state.stage === 'baby') return;
     stopScript(); s.onPouf = false; startCrazy(now, true);
     return;
   }
@@ -221,7 +222,7 @@ window.desk.onBounce((side) => {
 //  Taille selon l'âge
 // =====================================================================
 function setSize(stage) {
-  const k = stage === 'kitten' ? 0.58 : 1; // un chaton est tout petit
+  const k = stage === 'baby' ? 0.4 : stage === 'kitten' ? 0.58 : 0.7; // bébé minuscule, chaton tout petit, adulte à peine plus grand
   if (k === K && cat.style.width) return;
   const bottom = s.y + ch;
   K = k; cw = BASE_W * K; ch = BASE_H * K; U = cw / 140;
@@ -230,7 +231,7 @@ function setSize(stage) {
 }
 const speedK = () => {
   if (!state) return 1;
-  const ageK = state.stage === 'kitten' ? 0.75 : state.stage === 'senior' ? 0.7 : 1;
+  const ageK = state.stage === 'baby' ? 0.45 : state.stage === 'kitten' ? 0.75 : state.stage === 'senior' ? 0.7 : 1;
   const fatK = state.fat > 62 ? 1 - (state.fat - 62) / 90 : 1;
   return ageK * fatK;
 };
@@ -519,7 +520,7 @@ function think(now) {
       // Pendant la sieste (pas la nuit), il se réveille à moitié toutes les 20 min
       if (state.nightSleep) napStirAt = 0;
       else if (!napStirAt) napStirAt = now + STIR_EVERY;
-      else if (now >= napStirAt) { napStirAt = 0; stirDuringNap(); }
+      else if (now >= napStirAt) { napStirAt = 0; if (state.stage !== 'baby') stirDuringNap(); }
     }
     return;
   }
@@ -588,8 +589,9 @@ function think(now) {
 function nextActivity(now) {
   const n = state.needs, tier = state.expr.tier;
   const rand = (a, b) => a + Math.random() * (b - a);
+  if (state.stage === 'baby') { babyLife(); return; }
   if (maybeBeg(now)) return;
-  if (bigGroomDue() && !['dramatic', 'dying'].includes(tier)) { bigGroom(); return; }
+  if (bigGroomDue() && state.stage !== 'baby' && !['dramatic', 'dying'].includes(tier)) { bigGroom(); return; }
 
   // Un autre chat est là : on le salue d'abord, puis on joue ou on se blottit contre lui
   if (canSocialize() || activity.name === 'sit' || activity.name === 'loaf') {
@@ -964,6 +966,7 @@ function poufSlot(p) { return clamp(p.x + p.w / 2 + (GUEST ? 1 : -1) * p.w * 0.1
 
 // Où dormir dans l'arbre : en haut ou dans la niche (au hasard) ; à deux, l'hôte en haut et l'invité dans la niche
 function restSpot() {
+  if (state && state.stage === 'baby') return 'condo'; // trop petit pour grimper : il dort dans la niche
   if (others.size) return friendAtLeast('buddies') ? 'top' : GUEST ? 'condo' : 'top'; // copains : ensemble en haut
   return Math.random() < 0.7 ? 'top' : 'condo';
 }
@@ -998,6 +1001,22 @@ function bedSteps(p, spot, opts = {}) {
     ? [{ leap: { x: clamp(p.x + spotCx('mid') - cw / 2, 0, W - cw), lift: liftOf('mid'), spot: 'mid' } }, { pose: 'sit', ms: 350 }] : [];
   const onMid = s.onPouf && s.spotKind === 'tree' && s.spot === 'mid' && spot === 'top';
   return [...(onMid ? [] : [{ walk: clamp(runX, 0, W - cw), slow: opts.slow }]), ...via, { leap: { x: tx, lift: liftOf(spot), spot } }, { fn: settle }];
+}
+
+// Le bébé ne quitte pas son lit : il se pelotonne, regarde autour de lui, et réclame quand il a faim
+function babyLife() {
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const hungry = state.needs.hunger < 40;
+  const p = sharedPouf();
+  const go = p && !s.onPouf ? bedSteps(p, restSpot(), { slow: true }) : [];
+  if (hungry) {
+    script([...go, { pose: 'sit', ms: rand(2500, 4000), face: { eyes: 'open', mouth: 'o', brows: 'sad' } },
+      { pose: 'loaf', ms: rand(3000, 6000), face: { eyes: 'open', mouth: 'smile', brows: 'sad' } }]);
+    return;
+  }
+  script([...go, Math.random() < 0.7
+    ? { pose: 'loaf', ms: rand(10000, 20000), face: { eyes: Math.random() < 0.5 ? 'closed' : 'open', mouth: 'smile' }, cls: ['purr'] }
+    : { pose: 'sit', ms: rand(4000, 8000), face: { eyes: 'open', mouth: 'smile' } }]);
 }
 
 // Se blottir contre l'autre chat, dans le panier (ou à côté de lui s'il n'y a pas de panier)
@@ -1357,7 +1376,8 @@ function applyState(st) {
   window.applyCatColors(cat, st.color);
   cat.style.setProperty('--fatx', (0.8 + st.fat * 0.004).toFixed(3)); // 50 -> 1, 100 -> 1,2
   setSize(st.stage);
-  cat.classList.toggle('kitten', st.stage === 'kitten');
+  cat.classList.toggle('kitten', st.stage === 'kitten' || st.stage === 'baby'); // le bébé a la bouille du chaton
+  cat.classList.toggle('baby', st.stage === 'baby');
   cat.classList.toggle('senior', st.stage === 'senior');
   for (const t of document.querySelectorAll('.tuft-fill')) t.style.fill = st.color.fur;
   renderLook();
@@ -1441,6 +1461,7 @@ function playAnim(name) {
   stopScript();
   switch (name) {
     case 'eat': return mealScript();
+    case 'bottle': return bottleScript();
     case 'treat': return treatScript();
     case 'heal': return healScript();
     case 'clean': return scoopPoops();
@@ -1469,6 +1490,27 @@ function mealScript() {
     { pose: 'eat', ms: 3200, face: { eyes: 'closed', mouth: 'smile' }, onStart: () => foodEl.classList.add('busy'), onEnd: () => foodEl.classList.add('empty') },
     { pose: 'sit', ms: 1200, cls: ['lick'], face: { eyes: 'joy' } },
     { fn: hide, cleanup: hide }
+  ]);
+}
+
+// Biberon (bébé) : il tète couché dans son lit, le lait baisse, puis il s'endort repu
+function bottleScript() {
+  const place = () => {
+    // sa bouche telle qu'elle est dessinée (la tête du bébé est plus grosse et bouge avec la pose)
+    const r = cat.querySelector('.mouth-all').getBoundingClientRect();
+    const m = r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : mouthPoint(), sc = Math.max(0.6, K * 1.6);
+    bottleEl.style.display = 'block';
+    // tétine contre sa bouche, le biberon tenu en biais vers le haut, devant lui
+    bottleEl.style.transform = `scale(${s.faceLeft ? -sc : sc}, ${sc}) rotate(-28deg)`;
+    bottleEl.style.transformOrigin = '0 50%';
+    bottleEl.style.left = (m.x - 1) + 'px'; bottleEl.style.top = (m.y - 8) + 'px';
+  };
+  const hide = () => { bottleEl.style.display = 'none'; bottleEl.classList.remove('drinking'); };
+  script([
+    { pose: 'loaf', ms: 500, face: { eyes: 'open', mouth: 'o' } },
+    { pose: 'loaf', ms: 4800, face: { eyes: 'closed', mouth: 'o' }, cls: ['purr'],
+      onStart: () => { place(); bottleEl.classList.remove('drinking'); void bottleEl.offsetWidth; bottleEl.classList.add('drinking'); }, onEnd: hide, cleanup: hide },
+    { pose: 'loaf', ms: 1500, face: { eyes: 'joy', mouth: 'smile' }, cls: ['love'] }
   ]);
 }
 
@@ -2105,7 +2147,7 @@ const TIER_LABEL = {
   ecstatic: '😻 Heureux de fou', happy: '😺 Heureux', smile: '🙂 Ça va', grumpy: '😾 Fait la gueule',
   dramatic: '😿 Fait un drame', dying: '🥀 Au plus mal'
 };
-const STAGE_LABEL = { kitten: 'chaton', adult: 'adulte', senior: 'senior' };
+const STAGE_LABEL = { baby: 'bébé', kitten: 'chaton', adult: 'adulte', senior: 'senior' };
 
 function togglePanel() {
   if (panel.style.display === 'block') { closePanel(); return; }

@@ -46,8 +46,12 @@ const FAT_STARVE_PER_H = 0.3;      // il maigrit quand il a très faim
 const FAT_HEALTH_LOSS = 0.15;      // santé perdue par heure si trop gros ou trop maigre
 
 // ---- Croissance : on adopte un chaton ----
-const KITTEN_DAYS = 10, SENIOR_DAYS = 90;
-const STAGE_ENERGY = { kitten: 1.15, adult: 1, senior: 1.2 }; // les chatons et les vieux chats se fatiguent plus vite
+const BABY_DAYS = 1, KITTEN_DAYS = 10, SENIOR_DAYS = 90;
+// Le premier jour, c'est un tout bébé : il tète son biberon et dort, c'est tout
+const BOTTLE = 35;                 // un biberon : +35 de faim
+const BABY_HUNGER = 2.5;           // le jour, il réclame souvent (environ toutes les 4 h) ; la nuit, rythme normal
+const BABY_WAKE_HUNGER = 45;       // il se réveille de sa sieste quand il a faim
+const STAGE_ENERGY = { baby: 6, kitten: 1.15, adult: 1, senior: 1.2 }; // les chatons et les vieux chats se fatiguent plus vite
 
 // Toutes les robes ont le même style : fur = pelage, light = poitrail, point = teinte foncée de la même robe
 // (oreilles, masque, pattes, bout de la queue), mask = intensité de ce masque, eye = iris
@@ -88,13 +92,14 @@ const ageDays = (st, t = st.clock) => (t - st.born) / 86400000;
 
 function stage(st, t = st.clock) {
   const d = ageDays(st, t);
-  return d < KITTEN_DAYS ? 'kitten' : d < SENIOR_DAYS ? 'adult' : 'senior';
+  return d < BABY_DAYS ? 'baby' : d < KITTEN_DAYS ? 'kitten' : d < SENIOR_DAYS ? 'adult' : 'senior';
 }
 
 // Poids affiché en kg : il grandit de 0,5 à 4 kg pendant ses 10 premiers jours, puis le « fat » module
 function weightKg(st) {
   const d = ageDays(st);
-  const base = d < KITTEN_DAYS ? 0.5 + 3.5 * (d / KITTEN_DAYS) : 4;
+  const base = d < BABY_DAYS ? 0.12 + 0.38 * (d / BABY_DAYS)
+    : d < KITTEN_DAYS ? 0.5 + 3.5 * ((d - BABY_DAYS) / (KITTEN_DAYS - BABY_DAYS)) : 4;
   return Math.round(base * (0.7 + (st.fat / 100) * 0.7) * 10) / 10;
 }
 
@@ -122,9 +127,9 @@ function createCat(name, color, now = Date.now(), personality = null) {
     born: now,
     lastUpdate: now, // heure réelle de la dernière mise à jour
     clock: now,      // heure du jeu (égale à l'heure réelle, sauf en mode accéléré)
-    needs: { hunger: 100, mood: 90, energy: 100, clean: 100, health: 100 },
+    needs: { hunger: 55, mood: 90, energy: 100, clean: 100, health: 100 }, // il attend son premier biberon
     fat: 50,
-    stage: 'kitten',
+    stage: 'baby',
     personality: PERSONALITIES[personality] ? personality : null,
     poops: [],               // crottes à ramasser : [{ x }] (position à l'écran, de 0 à 1)
     nextPoopAt: nextPoopTime(now),
@@ -138,7 +143,7 @@ function createCat(name, color, now = Date.now(), personality = null) {
     history: [],
     friends: {}              // chats rencontrés : clé -> { name, level (0-100), seen }
   };
-  log(st, `Tu as adopté ${name}, un adorable chaton.`, now);
+  log(st, `Tu as adopté ${name}, un tout petit bébé chat. Pour l'instant, il tète son biberon et il dort.`, now);
   return st;
 }
 
@@ -156,7 +161,8 @@ function step(st, h, t) {
   const stg = stage(st, t);
   if (stg !== st.stage) {
     st.stage = stg;
-    log(st, stg === 'adult' ? `${st.name} est devenu un chat adulte !` : `${st.name} est maintenant un vieux sage.`, t);
+    log(st, stg === 'kitten' ? `${st.name} ouvre grand les yeux et fait ses premiers pas : c'est un chaton !`
+      : stg === 'adult' ? `${st.name} est devenu un chat adulte !` : `${st.name} est maintenant un vieux sage.`, t);
   }
 
   // Rythme jour/nuit
@@ -177,12 +183,15 @@ function step(st, h, t) {
     st.nextPoopAt = nextPoopTime(t + 12 * 3.6e6);
   }
 
-  n.hunger = decay(n.hunger, RATES.hunger, h * (n.hunger > KNEE ? trait(st, 'hungerRate') : 1));
+  const babyK = stg === 'baby' && !night ? BABY_HUNGER : 1;
+  n.hunger = decay(n.hunger, RATES.hunger, h * babyK * (n.hunger > KNEE ? trait(st, 'hungerRate') : 1));
   n.clean = decay(n.clean, RATES.clean, h) - POOP_SMELL * st.poops.length * h;
   if (st.asleep) {
     n.energy += (st.nightSleep ? ENERGY_NIGHT : ENERGY_NAP) * h;
     n.mood = decay(n.mood, RATES.moodAsleep, h);
-    if (n.energy >= 100 && !st.nightSleep) wakeUp(st, t, `${st.name} se réveille de sa sieste.`);
+    if (stg === 'baby') { // le bébé dort jusqu'à ce que la faim le réveille
+      if (!st.nightSleep && n.hunger < BABY_WAKE_HUNGER) wakeUp(st, t, `${st.name} se réveille : il réclame son biberon.`);
+    } else if (n.energy >= 100 && !st.nightSleep) wakeUp(st, t, `${st.name} se réveille de sa sieste.`);
   } else {
     n.energy += ENERGY_AWAKE * STAGE_ENERGY[stg] * trait(st, 'energyRate') * h;
     n.mood = decay(n.mood, RATES.moodAwake, h * (n.mood > KNEE ? trait(st, 'moodRate') : 1));
@@ -255,7 +264,21 @@ function act(st, action, opts = {}) {
     woken = true;
   }
 
+  // Le bébé ne fait que téter et dormir : pas de croquettes, de friandises ni de jeux
+  const baby = stage(st, t) === 'baby';
+  if (baby && ['feed-kibble', 'feed-treat', 'play-start'].includes(action)) return { icon: 'nope', ok: false };
+  if (!baby && action === 'feed-bottle') return { icon: 'nope', ok: false };
+
   switch (action) {
+    case 'feed-bottle': // il tète, puis s'endort repu (renderer : biberon, puis dodo)
+      if (n.hunger > 95) return { icon: 'nope', ok: false };
+      st.fat = clamp(st.fat + FAT_MEAL * trait(st, 'fatGain'));
+      n.hunger = clamp(n.hunger + BOTTLE);
+      if (n.hunger >= 75) { // repu, il s'endort
+        st.asleep = true; st.nightSleep = isNight(t); st.wokenUntil = 0;
+        log(st, `${name} a tété son biberon et s'endort, repu.`, t);
+      } else log(st, `${name} a tété son biberon.`, t);
+      return { icon: 'yum', anim: 'bottle' };
     case 'feed-kibble':
       if (n.hunger > 95) return { icon: 'nope', ok: false };
       st.fat = clamp(st.fat + (n.hunger > 70 ? FAT_OVEREAT : FAT_MEAL) * trait(st, 'fatGain')); // manger sans faim fait grossir
@@ -281,7 +304,7 @@ function act(st, action, opts = {}) {
     case 'pet': { // il aime… ou pas
       st.petSeconds = 0;
       const r = rand();
-      const [love, meh] = st.personality === 'timide' && n.mood > 70 ? [0.6, 0.9] : trait(st, 'pet');
+      const [love, meh] = baby ? [1, 1] : st.personality === 'timide' && n.mood > 70 ? [0.6, 0.9] : trait(st, 'pet');
       log(st, `Tu as caressé ${name}.`, t);
       if (r < love) { n.mood = clamp(n.mood + 12); return { icon: 'heart', anim: 'love' }; }
       if (r < meh) { n.mood = clamp(n.mood + 3); return { icon: 'meh', anim: 'meh' }; }
@@ -359,7 +382,7 @@ function needIcon(st) {
   if (st.asleep || st.dead || st.boarding) return null;
   if (n.hunger < 15 || n.health < 15) return 'broken';
   if (st.sick) return 'sick';
-  if (n.hunger < 30) return 'fish';
+  if (n.hunger < 30) return stage(st) === 'baby' ? 'bottle' : 'fish';
   if (st.poops.length || n.clean < 30) return 'litter';
   if (n.mood < 30) return 'ball';
   if (n.energy < 20) return 'moon';

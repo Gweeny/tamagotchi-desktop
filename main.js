@@ -467,7 +467,7 @@ function sanitizeGuest(c, ownerNick) {
   const fat = num(c.fat);
   return {
     name: c.name.trim().slice(0, 20) || 'Chat', color: engine.COLORS[c.color], needs, fat,
-    stage: ['kitten', 'adult', 'senior'].includes(c.stage) ? c.stage : 'adult',
+    stage: ['baby', 'kitten', 'adult', 'senior'].includes(c.stage) ? c.stage : 'adult',
     weightKg: 0, bodyLabel: engine.bodyLabel(fat),
     asleep: !!c.asleep, nightSleep: !!c.asleep, sick: !!c.sick, dead: false, boarding: false, visiting: null, // il dort chez l'ami s'il dort chez lui (la nuit)
     expr: { tier: TIERS.includes(c.tier) ? c.tier : 'smile' },
@@ -484,7 +484,7 @@ function friendPeer() {
 
 // Mon chat sort par le bord de l'ami
 async function startVisit(sender, msg) {
-  const peer = cat && !cat.dead && !cat.boarding ? friendPeer() : null;
+  const peer = cat && !cat.dead && !cat.boarding && engine.stage(cat) !== 'baby' ? friendPeer() : null; // un bébé ne voyage pas
   const bounce = () => { sender.send('bounce', msg.side); sender.send('icon', 'question'); };
   if (!peer) return bounce(); // personne en ligne : il rebondit, il n'est jamais perdu
   const visitId = crypto.randomUUID();
@@ -730,6 +730,22 @@ function menuItems(fromTray) {
   ];
   if (cat.boarding) return [
     { label: `Récupérer ${cat.name}`, click: act('unboard') }, friendMenu(), ...trayExtra, { type: 'separator' }, ...quit
+  ];
+  if (engine.stage(cat) === 'baby') return [ // tout bébé : biberon, câlins et dodo
+    { label: 'Donner le biberon', click: act('feed-bottle') },
+    { label: 'Caresser', click: act('pet') },
+    { label: cat.poops.length ? `Ramasser les crottes (${cat.poops.length})` : 'Nettoyer la litière', click: act('clean') },
+    { label: cat.asleep ? 'Réveiller' : 'Dormir', click: act('sleep') },
+    { label: 'Soigner (vétérinaire)', click: act('heal') },
+    { type: 'separator' },
+    { label: 'Statistiques', click: toggleStats },
+    ...(fromTray ? [{ label: `Faire venir ${cat.name} ici`, click: recallCat }] : []),
+    { label: 'Mettre en pension', click: act('board') },
+    friendMenu(),
+    weatherMenu(),
+    ...trayExtra,
+    { type: 'separator' },
+    ...quit
   ];
   return [
     { label: 'Nourrir', submenu: [

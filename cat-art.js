@@ -333,6 +333,16 @@
       <rect x="3" y="8" width="34" height="19" rx="4" fill="#fff" stroke="#c9ccd3" stroke-width="1"/>
       <path d="M20 12 V23 M14.5 17.5 H25.5" stroke="#e53935" stroke-width="4" stroke-linecap="round"/>
     </svg>`,
+    // Biberon (bébé) : tétine à gauche, le lait (.milk) baisse pendant qu'il tète
+    bottle: `<svg viewBox="0 0 44 16" width="44" height="16">
+      <path d="M1.2 8 C1.2 5.6 6.2 5.4 7.4 6.2 V9.8 C6.2 10.6 1.2 10.4 1.2 8 Z" fill="#f2b38c" stroke="#d8916a" stroke-width=".5"/>
+      <rect x="7" y="4.4" width="4" height="7.2" rx="1" fill="#ff8fb1"/>
+      <rect x="10.4" y="2.4" width="32" height="11.2" rx="4" fill="#fff" fill-opacity=".85" stroke="#c9d4e4" stroke-width=".8"/>
+      <clipPath id="bottle-in"><rect x="11.4" y="3.4" width="30" height="9.2" rx="3.2"/></clipPath>
+      <g clip-path="url(#bottle-in)"><rect class="milk" x="11.4" y="3.4" width="30" height="9.2" fill="#fff4e2"/></g>
+      <path d="M18 2.8 v3 M24 2.8 v3 M30 2.8 v3 M36 2.8 v3" stroke="#9fb3cf" stroke-width=".7"/>
+      <rect x="13" y="4.4" width="26" height="1.6" rx=".8" fill="#fff" opacity=".8"/>
+    </svg>`,
     pill: `<svg viewBox="0 0 16 8" width="16" height="8"><rect x="1" y="1" width="14" height="6" rx="3" fill="#fff" stroke="#c9ccd3" stroke-width=".8"/><path d="M8 1 V7" stroke="#c9ccd3" stroke-width=".8"/><rect x="1" y="1" width="7" height="6" rx="3" fill="#ff8fa8"/></svg>`,
     leaf: `<svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 14 C2 6 8 2 14 2 C14 8 10 14 2 14 Z" fill="#e8913a"/><path d="M2 14 L11 5" stroke="#b9652a" stroke-width="1"/></svg>`,
     flake: `<svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1 V11 M1.7 3.5 L10.3 8.5 M1.7 8.5 L10.3 3.5" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>`,
@@ -346,6 +356,7 @@
     heart: I(`<path d="${heartPath}" fill="#ff6f91"/><circle cx="7.5" cy="8" r="1.6" fill="#fff" opacity=".7"/>`),
     broken: I(`<path d="${heartPath}" fill="#9aa3b5"/><path d="M12 6.8 L10 10.5 L13.2 12.5 L11 16.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round"/>`),
     note: I(`<path d="M9 17.5 V5.5 L19 3.5 V15.5" stroke="#7e57c2" stroke-width="2" fill="none"/><ellipse cx="7" cy="17.8" rx="3" ry="2.3" fill="#7e57c2"/><ellipse cx="17" cy="15.8" rx="3" ry="2.3" fill="#7e57c2"/>`),
+    bottle: I(`<g transform="rotate(35 12 12)"><path d="M10.4 2.6 C10.4 1.2 13.6 1.2 13.6 2.6 L13.4 5 H10.6 Z" fill="#f2b38c"/><rect x="9" y="5" width="6" height="2.2" rx=".8" fill="#ff8fb1"/><rect x="8.6" y="7" width="6.8" height="14.4" rx="2.4" fill="#fff" stroke="#c9d4e4" stroke-width=".8"/><rect x="9.4" y="12" width="5.2" height="8.6" rx="1.6" fill="#fff6e8"/><path d="M15.4 10 h-1.8 M15.4 13 h-1.8 M15.4 16 h-1.8" stroke="#9fb3cf" stroke-width=".7"/></g>`),
     fish: I(`<path d="M3 12 C7 6 14 6 18 12 C14 18 7 18 3 12 Z" fill="#6fb6ec"/><path d="M17 12 L22 7.5 V16.5 Z" fill="#4f95cf"/><circle cx="7.5" cy="11" r="1.2" fill="#1d2a44"/>`),
     yum: I(`<path d="M4 9 H20 L17.5 18 H6.5 Z" fill="#f6a5b8"/><ellipse cx="12" cy="9" rx="8" ry="2" fill="#9b6a3c"/><path d="M8 5 l1 -2 M12 4.5 l0 -2.5 M16 5 l-1 -2" stroke="#ffb74d" stroke-width="1.5" stroke-linecap="round"/>`),
     litter: I(`<path d="M3 13 H21 L19 20 H5 Z" fill="#c9a46c"/><path d="M9 10 q-2 -3 0 -5 q2 -2 0 -4 M15 10 q-2 -3 0 -5 q2 -2 0 -4" stroke="#9ccc65" stroke-width="1.6" fill="none" stroke-linecap="round"/>`),

@@ -5,7 +5,9 @@ const e = require('./engine');
 
 const H = 3.6e6;
 const at = (day, hour, min = 0) => new Date(2026, 0, 5 + day, hour, min).getTime(); // heure locale
-const fresh = (t = at(0, 9)) => e.createCat('Test', 'roux', t);
+// Un chaton (2 jours) : le premier jour, c'est un bébé qui ne fait que téter et dormir (testé à part)
+const kitten = (st, t) => { st.born = t - 2 * 24 * H; st.stage = 'kitten'; st.needs.hunger = 100; return st; };
+const fresh = (t = at(0, 9)) => kitten(e.createCat('Test', 'roux', t), t);
 const fill = (st) => Object.assign(st.needs, { hunger: 100, mood: 100, energy: 100, clean: 100, health: 100 });
 
 test('sans soins : la faim tombe vite à 20 (16 h) puis reste basse longtemps', () => {
@@ -198,11 +200,15 @@ test('poids : le maître modèle garde un poids idéal ; sans jeux et avec des f
   assert.ok(lazy.fat > 80, `sans jeux + friandises : ${lazy.fat}`);
 });
 
-test('on adopte un chaton, qui devient adulte à 10 jours puis senior à 90 jours', () => {
-  const st = fresh(at(0, 9));
+test("on adopte un bébé, chaton au bout d'un jour, adulte à 10 jours puis senior à 90 jours", () => {
+  const st = e.createCat('Test', 'roux', at(0, 9));
+  assert.strictEqual(st.stage, 'baby');
+  assert.ok(e.weightKg(st) < 0.2);
+  e.update(st, at(1, 10)); fill(st);
   assert.strictEqual(st.stage, 'kitten');
+  assert.ok(st.history.some(h => h.text.includes('chaton')));
   assert.ok(e.weightKg(st) < 1);
-  for (let d = 1; d <= 11; d++) { e.update(st, at(d, 9)); Object.assign(st.needs, { hunger: 100, mood: 100, clean: 100, health: 100 }); }
+  for (let d = 2; d <= 11; d++) { e.update(st, at(d, 9)); Object.assign(st.needs, { hunger: 100, mood: 100, clean: 100, health: 100 }); }
   assert.strictEqual(st.stage, 'adult');
   assert.ok(st.history.some(h => h.text.includes('adulte')));
   assert.strictEqual(e.stage(st, at(0, 9) + 91 * 24 * H), 'senior');
@@ -261,14 +267,14 @@ test('caresses qu\'il aime : l\'humeur monte tant qu\'on continue, 15 s au plus 
 });
 
 test('personnalité : choisie une seule fois, et elle change les besoins et les réactions', () => {
-  const st = e.createCat('P', 'roux', at(0, 9), 'gourmand');
+  const st = kitten(e.createCat('P', 'roux', at(0, 9), 'gourmand'), at(0, 9));
   assert.strictEqual(st.personality, 'gourmand');
   assert.strictEqual(e.act(st, 'set-personality', { personality: 'calin' }), null, 'on ne change pas');
   const base = fresh(at(0, 9));
   e.update(st, at(0, 13)); e.update(base, at(0, 13));
   assert.ok(st.needs.hunger < base.needs.hunger, 'le gourmand a faim plus vite');
   // Le câlin adore les caresses bien plus souvent que le timide
-  const count = (perso) => { const c = e.createCat('C', 'roux', at(0, 9), perso); c.needs.mood = 50; let love = 0;
+  const count = (perso) => { const c = kitten(e.createCat('C', 'roux', at(0, 9), perso), at(0, 9)); c.needs.mood = 50; let love = 0;
     for (let i = 0; i < 100; i++) { c.needs.mood = 50; if (e.act(c, 'pet', { rand: () => i / 100 }).anim === 'love') love++; } return love; };
   assert.strictEqual(count('calin'), 75);
   assert.strictEqual(count('timide'), 35);
@@ -321,4 +327,25 @@ test("amitié : d'abord méfiants, puis inséparables après quelques heures ens
   assert.ok(e.isValidState(st));
   assert.deepStrictEqual(Object.keys(st.friends), ['ok']);
   assert.strictEqual(st.friends.ok.level, 100);
+});
+
+test('bébé : il ne fait que téter son biberon et dormir', () => {
+  const st = e.createCat('Bébé', 'roux', at(0, 9));
+  assert.strictEqual(e.needIcon(st), null);
+  for (const a of ['feed-kibble', 'feed-treat', 'play-start']) assert.strictEqual(e.act(st, a).ok, false, a);
+  assert.strictEqual(e.act(st, 'pet').anim, 'love', 'un bébé adore toujours les câlins');
+  const r = e.act(st, 'feed-bottle');
+  assert.strictEqual(r.anim, 'bottle');
+  assert.strictEqual(st.needs.hunger, 90);
+  assert.ok(st.asleep && !st.nightSleep, 'repu, il fait la sieste');
+  // Il dort, puis se réveille de lui-même quand il a faim (quelques heures plus tard, en journée)
+  let woke = 0;
+  for (let m = 1; m <= 8 * 60 && !woke; m++) { e.update(st, at(0, 9) + m * 60000); if (!st.asleep) woke = m; }
+  assert.ok(woke > 60 && woke < 6 * 60, `réveillé au bout de ${woke} min`);
+  assert.ok(st.needs.hunger < 50);
+  assert.strictEqual(e.needIcon({ ...st, needs: { ...st.needs, hunger: 20 } }), 'bottle');
+  // Plus tard, chaton : le biberon, c'est fini
+  e.update(st, at(1, 12)); fill(st); st.needs.hunger = 50;
+  assert.strictEqual(e.act(st, 'feed-bottle').ok, false);
+  assert.strictEqual(e.act(st, 'feed-kibble').anim, 'eat');
 });
