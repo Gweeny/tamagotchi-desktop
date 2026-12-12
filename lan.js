@@ -48,7 +48,7 @@ function localNetworks() {
 }
 
 class Lan extends EventEmitter {
-  constructor({ id, nick, ver = '', udpPort = 41234, httpPort = 0, announceMs = 2000, expireMs = 7000, broadcast = '255.255.255.255' }) {
+  constructor({ id, nick, ver = '', udpPort = 41234, httpPort = 0, announceMs = 2000, expireMs = 30000, broadcast = '255.255.255.255' }) {
     super();
     this.id = id; this.nick = nick; this.ver = ver;
     this.udpPort = udpPort; this.httpPort = httpPort;

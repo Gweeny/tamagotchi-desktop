@@ -435,11 +435,12 @@ function toggleHidden() {
 }
 
 // Fait venir le chat sur l'écran principal (il tombe du ciel). S'il est en visite, il rentre.
-function recallCat() {
+// why : 'recall' (on l'a rappelé) ou 'lost' (l'ami a disparu du réseau)
+function recallCat(why) {
   showAll();
   if (visit) {
     if (lan) lan.send(visit.peerId, 'recall', { visitId: visit.id }); // on prévient l'ami, sans attendre
-    endVisit();
+    endVisit(why === 'lost' ? 'lost' : 'recall');
   }
   const primary = screen.getPrimaryDisplay();
   if (catDisplayId !== primary.id) { const old = catWin(); if (old) old.webContents.send('leave'); }
@@ -504,9 +505,19 @@ async function startVisit(sender, msg) {
 }
 
 // Fin de visite (il rentre, ou l'ami a disparu) ; le retour à l'écran est géré par l'appelant
-function endVisit() {
+// Pourquoi il est rentré : noté dans son historique, pour qu'on comprenne
+const RETURN_WHY = {
+  time: (c, n) => `${c} est rentré de chez ${n} : fin de la visite (10 min).`,
+  sent: (c, n) => `${n} a renvoyé ${c} à la maison.`,
+  edge: (c, n) => `${c} est rentré de chez ${n} en passant par le bord de l'écran.`,
+  quit: (c, n) => `${c} est rentré : ${n} a quitté l'app.`,
+  lost: (c, n) => `${c} est rentré : ${n} n'est plus joignable sur le réseau.`,
+  recall: (c, n) => `Tu as rappelé ${c} de chez ${n}.`
+};
+function endVisit(why) {
   if (!visit) return;
-  if (cat) cat.history.unshift({ t: Date.now(), text: `${cat.name} est rentré de chez ${visit.nick}.` });
+  const text = (RETURN_WHY[why] || ((c, n) => `${c} est rentré de chez ${n}.`))(cat ? cat.name : '', visit.nick);
+  if (cat) cat.history.unshift({ t: Date.now(), text });
   visit = null;
   pushState();
 }
@@ -517,7 +528,7 @@ function openGuest(visitId, ownerId, ownerNick, catView, enter) {
   const win = makeWindow(primary, { guest: visitId });
   const g = { win, ownerId, ownerNick, view: catView, enter, fails: 0, displayId: primary.id };
   // Il rentre chez lui au bout de 10 min, et on prend régulièrement de ses nouvelles
-  g.timer = setTimeout(() => sendGuestHome(visitId), VISIT_MS);
+  g.timer = setTimeout(() => sendGuestHome(visitId, { why: 'time' }), VISIT_MS);
   g.poll = setInterval(async () => {
     // Ils passent du temps ensemble : leur amitié grandit (seulement si mon chat est là)
     const f = catHome() ? engine.befriend(cat, friendKey(g), g.view.name, engine.FRIEND_PER_MIN * GUEST_POLL_MS / 60000) : null;
@@ -525,11 +536,11 @@ function openGuest(visitId, ownerId, ownerNick, catView, enter) {
     if (!r || !r.ok) { if (++g.fails >= 3 || (r && r.ok === false)) closeGuest(visitId); return; }
     g.fails = 0;
     const v = sanitizeGuest(r.cat, ownerNick);
-    if (v) { g.view = v; if (!win.isDestroyed()) win.webContents.send('state', v); }
+    if (v) { g.view = v; if (!g.win.isDestroyed()) g.win.webContents.send('state', v); }
     if (catHome() && Number.isFinite(r.friendship)) engine.syncFriend(cat, friendKey(g), g.view.name, r.friendship);
     sendFriendship(g);
   }, GUEST_POLL_MS);
-  win.on('closed', () => closeGuest(visitId));
+  watchGuestWin(visitId, win);
   guests.set(visitId, g);
 }
 
@@ -571,6 +582,19 @@ function guestScreenInfo(g) {
   return { bounds: d.bounds, workArea: d.workArea, catHere: true, guest: true, home: false, poufDir: poufDirFrom(d), edges: { left: map(e.left), right: map(e.right) } };
 }
 
+// Refait la fenêtre de chaque chat invité (sans le renvoyer) : il réapparaît par le bord d'où il était arrivé
+function rebuildGuestWindows() {
+  for (const [id, g] of guests) {
+    const old = g.win;
+    g.win = makeWindow(guestDisplay(g), { guest: id });
+    watchGuestWin(id, g.win);
+    if (!old.isDestroyed()) { old.removeAllListeners('closed'); old.destroy(); }
+  }
+}
+function watchGuestWin(visitId, win) {
+  win.on('closed', () => { const g = guests.get(visitId); if (g && g.win === win) closeGuest(visitId); });
+}
+
 function closeGuest(visitId) {
   const g = guests.get(visitId);
   if (!g) return;
@@ -583,7 +607,7 @@ async function sendGuestHome(visitId, msg = {}) {
   const g = guests.get(visitId);
   if (!g) return;
   closeGuest(visitId);
-  await lan.send(g.ownerId, 'return', { visitId, y: Number.isFinite(msg.y) ? msg.y : 0.5, vx: msg.vx || 0, vy: msg.vy || 0 });
+  await lan.send(g.ownerId, 'return', { visitId, why: typeof msg.why === 'string' ? msg.why : undefined, y: Number.isFinite(msg.y) ? msg.y : 0.5, vx: msg.vx || 0, vy: msg.vy || 0 });
 }
 
 async function guestCare(visitId, action) {
@@ -650,7 +674,7 @@ function startLan() {
   };
   lan.handlers.return = async (body, from) => {
     if (!myVisit(body, from)) return { ok: false };
-    endVisit();
+    endVisit(['time', 'sent', 'edge', 'quit'].includes(body.why) ? body.why : undefined);
     showAll();
     // Il revient par le bord de l'ami, avec son élan (sur l'écran principal : l'ancienne fenêtre le libère)
     const d = screen.getPrimaryDisplay();
@@ -668,7 +692,8 @@ function startLan() {
     return { ok: true };
   };
   // Mon ami a disparu (app fermée, réseau coupé) pendant la visite : mon chat rentre
-  lan.on('peer-lost', (id) => { if (visit && visit.peerId === id) recallCat(); });
+  // (on ne le déclare disparu qu'après 30 s sans aucune nouvelle : en Wi-Fi, des annonces se perdent souvent)
+  lan.on('peer-lost', (id) => { if (visit && visit.peerId === id) recallCat('lost'); });
   lan.on('peers', sendEdges); // un ami arrive ou part : les bords changent
 
   lan.start().catch((e) => { console.error('Réseau indisponible :', e.message); lan = null; });
@@ -795,7 +820,7 @@ function guestMenu(visitId) {
     { label: 'Donner des croquettes', click: () => guestCare(visitId, 'feed-kibble') },
     { label: 'Donner une friandise', click: () => guestCare(visitId, 'feed-treat') },
     { type: 'separator' },
-    { label: `Le renvoyer chez ${g.ownerNick}`, click: () => sendGuestHome(visitId) }
+    { label: `Le renvoyer chez ${g.ownerNick}`, click: () => sendGuestHome(visitId, { why: 'sent' }) }
   ];
 }
 
@@ -896,7 +921,7 @@ ipcMain.on('exit', (e, msg) => {
       return;
     }
     if (edge.type === 'wall') { e.sender.send('bounce', msg.side); return; }
-    sendGuestHome(guest.id, { y: num(msg.y) / d.bounds.height, vx: num(msg.vx), vy: num(msg.vy) });
+    sendGuestHome(guest.id, { why: 'edge', y: num(msg.y) / d.bounds.height, vx: num(msg.vx), vy: num(msg.vy) });
     return;
   }
   const d = displayOf(e.sender);
@@ -1058,8 +1083,8 @@ app.whenReady().then(() => {
   // On les refait à neuf au retour de l'utilisateur.
   const recover = (why) => {
     console.log('Fenêtres refaites :', why);
-    for (const id of [...guests.keys()]) sendGuestHome(id); // l'invité rentre (sa fenêtre serait opaque aussi)
     rebuild();
+    setTimeout(rebuildGuestWindows, 500); // l'invité reste : on refait seulement sa fenêtre
   };
   app.on('child-process-gone', (_e, d) => { if (d.type === 'GPU') recover('GPU ' + d.reason); });
   powerMonitor.on('resume', () => recover('sortie de veille'));
@@ -1101,7 +1126,7 @@ app.on('before-quit', () => {
   // En quittant : seulement l'installateur de la dernière version connue (jamais une version dépassée)
   if (readyFile() && settings.autoUpdate) { updater.install(updateFile.file, { silent: true, relaunch: false }); updateFile = null; }
   // Les chats invités rentrent chez eux (on prévient sans attendre)
-  for (const id of [...guests.keys()]) sendGuestHome(id);
+  for (const id of [...guests.keys()]) sendGuestHome(id, { why: 'quit' });
   if (lan) lan.stop();
 });
 // Les fenêtres peuvent être masquées : l'app ne s'arrête que par « Quitter »
