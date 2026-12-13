@@ -349,3 +349,16 @@ test('bébé : il ne fait que téter son biberon et dormir', () => {
   assert.strictEqual(e.act(st, 'feed-bottle').ok, false);
   assert.strictEqual(e.act(st, 'feed-kibble').anim, 'eat');
 });
+
+test('robe : motif, blanc et yeux ; vérifiée, et unie pour les anciennes sauvegardes', () => {
+  const st = e.createCat('Tigrou', 'roux', at(0, 9), null, { pattern: 'tigre', white: 2, eyes: 'vairon' });
+  assert.deepStrictEqual(st.coat, { pattern: 'tigre', patch: null, white: 2, eyes: 'vairon' });
+  const look = e.coatLook('roux', st.coat);
+  assert.notStrictEqual(look.eye, look.eye2, 'yeux vairons : un de chaque couleur');
+  assert.deepStrictEqual(e.cleanCoat({ pattern: 'pirate', white: 7, eyes: 'rouge', patch: 'noir' }), { pattern: 'uni', patch: null, white: 0, eyes: null });
+  assert.strictEqual(e.cleanCoat({ pattern: 'taches', patch: 'noir' }).patch, 'noir');
+  assert.ok(e.coatLook('noir', { pattern: 'ecaille' }).patch2, 'écaille : deux couleurs de taches');
+  const old = fresh(); delete old.coat;
+  assert.ok(e.isValidState(old));
+  assert.strictEqual(old.coat.pattern, 'uni');
+});

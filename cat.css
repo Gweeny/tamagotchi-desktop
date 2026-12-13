@@ -15,6 +15,23 @@
 .cat .mk { stop-color: var(--point); stop-opacity: var(--mask); }
 .cat .mk2 { stop-color: var(--point); stop-opacity: calc(var(--mask) * .55); }
 .cat .ey { stop-color: var(--eye); }
+.cat .ey2 { stop-color: var(--eye2, var(--eye)); }
+.cat .eh2 { stop-color: var(--eye2-hi, var(--eye-hi)); }
+/* ---- Robes : calques cachés par défaut, affichés selon les classes coat-* / white-* ---- */
+.cat .cz { display: none; }
+.cat .st { stroke: var(--stripe); }
+.cat .st-ring { stroke: var(--stripe); }
+.cat .pa { fill: var(--patch); }
+.cat .pb { fill: var(--patch2); }
+.cat .tt-a { flood-color: var(--patch); }
+.cat .tt-b { flood-color: var(--patch2); flood-opacity: .7; }
+.cat .wh { stop-color: #fff6ee; }
+.cat.coat-tigre .cz-tabby { display: inline; opacity: .75; }
+.cat.coat-taches .cz-patch { display: inline; }
+.cat.coat-ecaille .cz-tortie { display: inline; }
+.cat.white-1 .cz-sock1, .cat.white-2 .cz-sock2 { display: inline; }
+.cat.white-1 .cz-bib, .cat.white-2 .cz-bib, .cat.white-2 .cz-belly, .cat.white-2 .cz-blaze { display: inline; fill: #fff6ee; }
+.cat.white-1 .legpt, .cat.white-2 .legpt { display: none; } /* chaussettes blanches : pas de bout foncé */
 .cat .eh { stop-color: var(--eye-hi); }
 .cat .fur { fill: var(--fur); }
 .cat .fur-s { stroke: var(--fur); }

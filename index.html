@@ -29,12 +29,22 @@
     position: absolute; background: #fffaf3; border: 1.5px solid #c9a978; border-radius: 14px;
     box-shadow: 0 6px 20px rgba(0,0,0,.25); color: #2a2a2a; font-size: 13px;
   }
-  #setup { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 20px 24px; width: 300px; display: none; }
+  #setup { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 20px 24px; width: 340px; display: none; }
+  /* Robe : aperçu du chat à côté des couleurs, puis motifs, blanc et yeux */
+  .robe { display: flex; gap: 10px; align-items: center; }
+  #setup-preview { position: relative; flex: none; width: 112px; height: 80px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips button { padding: 5px 8px; border: 2px solid #ddd; border-radius: 14px; background: #fff; cursor: pointer; font-size: 12px; }
+  .chips button.selected { border-color: #5a4a3e; background: #fde8d0; font-weight: 600; }
+  #patch-colors { display: none; gap: 5px; margin-top: 6px; align-items: center; color: #777; font-size: 12px; }
+  #patch-colors.show { display: flex; }
+  #patch-colors .swatch { width: 22px; height: 22px; border-width: 2px; }
   #setup h2 { margin: 0 0 12px; font-size: 18px; }
   #setup label, #setup .label { display: block; margin: 12px 0 6px; font-weight: 600; }
   #setup input { width: 100%; box-sizing: border-box; padding: 7px 9px; font-size: 14px; border: 2px solid #ddd; border-radius: 8px; }
   #setup input:focus { outline: none; border-color: #f2a65e; }
   #swatches { display: flex; gap: 8px; }
+  .robe #swatches { flex-wrap: wrap; gap: 6px; }
   .swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
   .swatch.selected { border-color: #5a4a3e; }
   #sides { display: flex; gap: 6px; }
@@ -228,7 +238,14 @@
     <label for="name">Comment s'appelle-t-il ?</label>
     <input id="name" maxlength="20" placeholder="Ex. Moustache" autocomplete="off">
     <span class="label">Sa robe</span>
-    <div id="swatches"></div>
+    <div class="robe"><div id="setup-preview" class="cat pose-sit" data-eyes="open" data-lids="none" data-brows="none" data-mouth="smile"></div><div id="swatches"></div></div>
+    <span class="label">Son motif</span>
+    <div id="coat-pattern" class="chips"></div>
+    <div id="patch-colors"><span>Couleur des taches :</span></div>
+    <span class="label">Du blanc ?</span>
+    <div id="coat-white" class="chips"></div>
+    <span class="label">Ses yeux</span>
+    <div id="coat-eyes" class="chips"></div>
     <span class="label perso-label">Son caractère</span>
     <div id="persos"></div>
     <div class="hint perso-desc" id="perso-desc">&nbsp;</div>

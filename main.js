@@ -101,6 +101,7 @@ function view() {
   return {
     name: cat.name,
     color: engine.COLORS[cat.color],
+    coat: engine.coatLook(cat.color, cat.coat),
     needs,
     fat: Math.round(cat.fat),
     poops: cat.poops.map(p => ({ x: p.x })),
@@ -455,7 +456,7 @@ function recallCat(why) {
 // Ce qu'on envoie de notre chat : de quoi le dessiner, rien de plus (vie privée)
 function guestPayload() {
   const v = view();
-  return { name: v.name, color: cat.color, needs: v.needs, fat: v.fat, stage: v.stage, tier: v.expr.tier, asleep: v.asleep, sick: v.sick };
+  return { name: v.name, color: cat.color, coat: cat.coat, needs: v.needs, fat: v.fat, stage: v.stage, tier: v.expr.tier, asleep: v.asleep, sick: v.sick };
 }
 
 // Ce qu'on accepte d'un ami : on revérifie tout, et on reconstruit un état d'affichage
@@ -467,7 +468,7 @@ function sanitizeGuest(c, ownerNick) {
   for (const k of engine.NEEDS) needs[k] = Math.round(num(c.needs && c.needs[k]));
   const fat = num(c.fat);
   return {
-    name: c.name.trim().slice(0, 20) || 'Chat', color: engine.COLORS[c.color], needs, fat,
+    name: c.name.trim().slice(0, 20) || 'Chat', color: engine.COLORS[c.color], coat: engine.coatLook(c.color, c.coat), needs, fat,
     stage: ['baby', 'kitten', 'adult', 'senior'].includes(c.stage) ? c.stage : 'adult',
     weightKg: 0, bodyLabel: engine.bodyLabel(fat),
     asleep: !!c.asleep, nightSleep: !!c.asleep, sick: !!c.sick, dead: false, boarding: false, visiting: null, // il dort chez l'ami s'il dort chez lui (la nuit)
@@ -735,7 +736,7 @@ function adoptNew() {
   try { fs.renameSync(dataPath('cat.json'), dataPath(`cat-${cat.name}-${Date.now()}.json`)); } catch {}
   cat = null;
   showAll();
-  sendToCat('setup', { colors: engine.COLORS, personalities: engine.PERSONALITIES, friendSide: settings.friendSide });
+  sendToCat('setup', { colors: engine.COLORS, coats: engine.COATS, personalities: engine.PERSONALITIES, friendSide: settings.friendSide });
 }
 
 const toggleStats = () => { showAll(); sendToCat('toggle-panel'); };
@@ -852,16 +853,17 @@ ipcMain.handle('get-state', (e) => {
   if (guest) return { setup: false, state: guest.g.view };
   const d = displayOf(e.sender);
   const here = d && d.id === catDisplayId;
-  if (!cat) return { setup: here, colors: engine.COLORS, personalities: engine.PERSONALITIES, friendSide: settings.friendSide };
+  if (!cat) return { setup: here, colors: engine.COLORS, coats: engine.COATS, personalities: engine.PERSONALITIES, friendSide: settings.friendSide };
   return { setup: false, state: view(), askNick: here && !settings.nickname ? '' : null,
     askPersonality: here && !cat.personality && !cat.dead ? engine.PERSONALITIES : null };
 });
 
-ipcMain.handle('setup', (_e, name, color, friendSide, personality) => {
+ipcMain.handle('coat-look', (_e, color, coat) => engine.coatLook(engine.COLORS[color] ? color : 'roux', coat));
+ipcMain.handle('setup', (_e, name, color, friendSide, personality, coat) => {
   if (cat) return view();
   name = typeof name === 'string' ? name.trim().slice(0, 20) : '';
   if (!name || !engine.COLORS[color] || !SIDES.includes(friendSide) || !engine.PERSONALITIES[personality]) return null;
-  cat = engine.createCat(name, color, Date.now(), personality);
+  cat = engine.createCat(name, color, Date.now(), personality, engine.cleanCoat(coat));
   saveCat();
   setFriendSide(friendSide);
   pushState();

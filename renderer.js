@@ -1374,7 +1374,7 @@ function applyState(st) {
   if (!st) return;
   const prev = state;
   state = st;
-  window.applyCatColors(cat, st.color);
+  window.applyCatColors(cat, st.color, st.coat);
   cat.style.setProperty('--fatx', (0.8 + st.fat * 0.004).toFixed(3)); // 50 -> 1, 100 -> 1,2
   setSize(st.stage);
   cat.classList.toggle('kitten', st.stage === 'kitten' || st.stage === 'baby'); // le bébé a la bouille du chaton
@@ -2226,7 +2226,7 @@ function renderPanel() {
 // =====================================================================
 //  Adoption : nom, robe, côté de l'ami
 // =====================================================================
-function openSetup({ colors, personalities, friendSide }) {
+function openSetup({ colors, coats, personalities, friendSide }) {
   setupOpen = true;
   $('setup').classList.remove('perso-only');
   $('setup').querySelector('h2').textContent = 'Un chaton arrive !';
@@ -2238,13 +2238,37 @@ function openSetup({ colors, personalities, friendSide }) {
   const refresh = () => { btn.disabled = !input.value.trim() || !side || !perso; };
   buildPersos(personalities, (k) => { perso = k; refresh(); });
 
-  sw.replaceChildren(...Object.entries(colors).map(([key, c]) => {
-    const d = el('div', 'swatch' + (key === chosen ? ' selected' : ''));
+  // Robe : couleur + motif + blanc + yeux, avec un aperçu du chat qui se met à jour
+  const coat = { pattern: 'uni', patch: null, white: 0, eyes: null };
+  const preview = $('setup-preview');
+  if (!preview.firstChild) preview.innerHTML = window.catSvg();
+  let paintN = 0; // (le dernier choix gagne si deux réponses se croisent)
+  const paint = async () => { const n = ++paintN; const look = await window.desk.coatLook(chosen, coat); if (n === paintN) window.applyCatColors(preview, colors[chosen], look); };
+  const swatch = (key, c, cls, pick) => {
+    const d = el('div', cls);
     d.style.background = `radial-gradient(circle at 50% 60%, ${c.point} 0 30%, ${c.fur} 70%)`;
-    d.title = c.label;
-    d.onclick = () => { chosen = key; sw.querySelectorAll('.swatch').forEach(x => x.classList.toggle('selected', x === d)); };
+    d.title = c.label; d.onclick = () => pick(d);
     return d;
-  }));
+  };
+  sw.replaceChildren(...Object.entries(colors).map(([key, c]) => swatch(key, c, 'swatch' + (key === chosen ? ' selected' : ''), (d) => {
+    chosen = key; sw.querySelectorAll('.swatch').forEach(x => x.classList.toggle('selected', x === d)); paint();
+  })));
+  const chips = (box, entries, current, pick) => {
+    $(box).replaceChildren(...entries.map(([key, label]) => {
+      const b = el('button', key === current ? 'selected' : '', label);
+      b.onclick = () => { $(box).querySelectorAll('button').forEach(x => x.classList.toggle('selected', x === b)); pick(key); paint(); };
+      return b;
+    }));
+  };
+  const patchBox = $('patch-colors');
+  patchBox.replaceChildren(patchBox.firstChild, ...Object.entries(colors).map(([key, c]) => swatch(key, c, 'swatch', (d) => {
+    coat.patch = key; patchBox.querySelectorAll('.swatch').forEach(x => x.classList.toggle('selected', x === d)); paint();
+  })));
+  chips('coat-pattern', Object.entries(coats.patterns), 'uni', (k) => { coat.pattern = k; patchBox.classList.toggle('show', k === 'taches'); });
+  patchBox.classList.remove('show');
+  chips('coat-white', coats.white.map((label, i) => [i, label]), 0, (k) => { coat.white = k; });
+  chips('coat-eyes', [[null, 'Selon sa robe'], ...Object.entries(coats.eyes)], null, (k) => { coat.eyes = k; });
+  paint();
 
   const sideButtons = [...$('sides').querySelectorAll('button')];
   for (const b of sideButtons) {
@@ -2259,7 +2283,7 @@ function openSetup({ colors, personalities, friendSide }) {
 
   btn.onclick = async () => {
     btn.disabled = true;
-    const st = await window.desk.setup(input.value, chosen, side, perso);
+    const st = await window.desk.setup(input.value, chosen, side, perso, coat);
     if (!st) { refresh(); return; }
     $('setup').style.display = 'none';
     setupOpen = false;

@@ -3,6 +3,14 @@
 // Trois corps selon la pose (assis, de profil, couché) et une seule tête, déplacée par le CSS.
 // Le visage est piloté par data-eyes / data-lids / data-brows / data-mouth sur l'élément .cat.
 (() => {
+  // Calques de robe posés sur une forme (d = son tracé) : rayures, taches, écaille.
+  // Affichés selon les classes coat-* du .cat (voir cat.css), sous l'ombrage pour garder le relief.
+  // h : rayures en travers (pattes, poitrail de face) ; sinon le long du corps vu de profil
+  const coat = (d, h) => `<path class="cz cz-tabby" fill="url(#g-tabby${h ? '-h' : ''})" d="${d}"/><path class="cz cz-patch" fill="url(#g-patch)" d="${d}"/><path class="cz cz-tortie" fill="url(#g-tortie)" d="${d}"/>`;
+  const coatE = (cx, cy, rx, ry) => ['tabby-h', 'patch', 'tortie'].map(k => `<ellipse class="cz cz-${k.replace('-h', '')}" fill="url(#g-${k})" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`).join('');
+  // Chaussettes blanches : le bas de la patte (un peu = chaussettes, beaucoup = bottes)
+  const sock = (d) => `<path class="cz cz-sock1" fill="url(#g-sock-a)" d="${d}"/><path class="cz cz-sock2" fill="url(#g-sock-b)" d="${d}"/>`;
+
   // Patte articulée en 3 segments : hanche (ou épaule) -> genou (ou coude) -> cheville (ou poignet) -> patte.
   // Chaque articulation est un <g data-j="…"> dont rig.js calcule la rotation à chaque image
   // (data-x / data-y = position de l'articulation dans le segment parent).
@@ -14,10 +22,10 @@
       ? 'M-4.4 -1.5 C-4.1 4 -3.6 8 -3.4 10.5 L3.4 10.5 C3.6 8 4.1 4 4.4 -1.5 Z'
       : 'M-4.1 -1.5 C-3.9 4 -3.5 8 -3.3 10.5 L3.3 10.5 C3.5 8 3.9 4 4.1 -1.5 Z';
     return `<g data-j="${id}-hip" data-x="${x}" data-y="${y}" transform="translate(${x} ${y})">
-      <path class="fur" d="${upper}"/>
+      <path class="fur" d="${upper}"/>${coat(upper, 1)}
       <g data-j="${id}-knee" data-x="0" data-y="11" transform="translate(0 11)">
         <circle class="fur" cx="0" cy="0" r="${hind ? 4.4 : 4.1}"/>
-        <path class="fur" d="${lower}"/><path fill="url(#g-legpt)" d="${lower}"/>
+        <path class="fur" d="${lower}"/>${coat(lower, 1)}<path class="legpt" fill="url(#g-legpt)" d="${lower}"/>${sock(lower)}
         <g data-j="${id}-ankle" data-x="0" data-y="10.5" transform="translate(0 10.5)">
           <ellipse class="paw edge" cx="1.2" cy="1.4" rx="${hind ? 5.8 : 5.4}" ry="2.8"/>
         </g>
@@ -32,6 +40,9 @@
     <g class="tail ${cls}">
       <path d="${d}" fill="none" class="edge-s" stroke-width="${w + 1.4}" stroke-linecap="round"/>
       <path d="${d}" fill="none" class="fur-s" stroke-width="${w}" stroke-linecap="round"/>
+      <path d="${d}" fill="none" class="cz cz-patch" stroke="url(#g-patch)" stroke-width="${w}" stroke-linecap="round"/>
+      <path d="${d}" fill="none" class="cz cz-tortie" stroke="url(#g-tortie)" stroke-width="${w}" stroke-linecap="round"/>
+      <path d="${d}" fill="none" class="cz cz-tabby st-ring" stroke-width="${w}" stroke-dasharray="2.2 3.4"/>
       <path d="${d}" fill="none" stroke="url(#${id})" stroke-width="${w}" stroke-linecap="round"/>
     </g>`;
 
@@ -61,6 +72,36 @@
       <stop offset="0" class="eh"/><stop offset=".55" class="ey"/><stop offset="1" stop-color="#1f2a44"/>
     </radialGradient>
     <radialGradient id="g-shadow"><stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+    <!-- robes : rayures (tigré), grandes taches (bicolore), petites taches de deux couleurs (écaille) -->
+    <pattern id="g-tabby" patternUnits="userSpaceOnUse" width="7.5" height="14">
+      <path class="st" d="M1.6 -1 C3.6 2.5 0.6 6 2.6 9.5 C3.6 11.5 2.4 13.5 2.6 15" fill="none" stroke-width="2.1" stroke-linecap="round"/>
+    </pattern>
+ <pattern id="g-tabby-h" patternUnits="userSpaceOnUse" width="14" height="6.5">
+      <path class="st" d="M-1 1.6 C2.5 3.4 6 0.6 9.5 2.4 C11.5 3.4 13.5 2.2 15 2.4" fill="none" stroke-width="1.9" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="g-patch" patternUnits="userSpaceOnUse" width="52" height="44">
+      <path class="pa" d="M6 6 C14 0 26 4 25 12 C24 20 12 22 7 17 C3 14 2 9 6 6 Z"/>
+      <path class="pa" d="M32 24 C40 20 50 25 48 33 C46 40 35 41 31 36 C28 32 28 27 32 24 Z"/>
+    </pattern>
+    <!-- écaille de tortue : marbrure (bruit) de plaques rousses et de mèches claires fondues dans la robe.
+         Le bruit est calculé une fois sur une tuile qui se raccorde (stitchTiles), puis répété. -->
+    <filter id="g-tnoise" filterUnits="userSpaceOnUse" x="0" y="0" width="60" height="60" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".05 .065" numOctaves="4" seed="7" stitchTiles="stitch" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  10 0 0 0 -5.3" result="ma"/>
+      <feFlood class="tt-a"/><feComposite in2="ma" operator="in" result="ca"/>
+      <feTurbulence type="fractalNoise" baseFrequency=".09 .16" numOctaves="3" seed="23" stitchTiles="stitch" result="n2"/>
+      <feColorMatrix in="n2" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 8 0 0 -4.9" result="mb"/>
+      <feFlood class="tt-b"/><feComposite in2="mb" operator="in" result="cb"/>
+      <feMerge><feMergeNode in="ca"/><feMergeNode in="cb"/></feMerge>
+    </filter>
+    <pattern id="g-tortie" patternUnits="userSpaceOnUse" width="60" height="60">
+      <rect width="60" height="60" fill="#fff" filter="url(#g-tnoise)"/>
+    </pattern>
+    <linearGradient id="g-sock-a" x1="0" y1="0" x2="0" y2="1"><stop offset=".5" class="wh" style="stop-opacity:0"/><stop offset=".62" class="wh"/></linearGradient>
+    <linearGradient id="g-sock-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="wh" style="stop-opacity:.55"/><stop offset=".18" class="wh"/></linearGradient>
+    <radialGradient id="g-iris-b" cx="50%" cy="72%" r="70%">
+      <stop offset="0" class="eh2"/><stop offset=".55" class="ey2"/><stop offset="1" stop-color="#1f2a44"/>
+    </radialGradient>
     <clipPath id="clip-eyes"><ellipse cx="59.5" cy="41" rx="7.3" ry="7.8"/><ellipse cx="80.5" cy="41" rx="7.3" ry="7.8"/></clipPath>
   </defs>
 
@@ -70,16 +111,17 @@
 
     <!-- ===== Corps assis (de face) ===== -->
     <g class="body-sit">
-      <ellipse class="fur edge" cx="52" cy="85" rx="10.5" ry="10"/>
-      <ellipse class="fur edge" cx="88" cy="85" rx="10.5" ry="10"/>
-      <path fill="url(#g-body)" class="edge" d="M50 96 C44 84 47 66 58 58.5 C63 55.5 77 55.5 82 58.5 C93 66 96 84 90 96 Z"/>
+      <ellipse class="fur edge" cx="52" cy="85" rx="10.5" ry="10"/>${coatE(52, 85, 10.5, 10)}
+      <ellipse class="fur edge" cx="88" cy="85" rx="10.5" ry="10"/>${coatE(88, 85, 10.5, 10)}
+      <path fill="url(#g-body)" class="edge" d="M50 96 C44 84 47 66 58 58.5 C63 55.5 77 55.5 82 58.5 C93 66 96 84 90 96 Z"/>${coat('M50 96 C44 84 47 66 58 58.5 C63 55.5 77 55.5 82 58.5 C93 66 96 84 90 96 Z', 1)}
       <path fill="url(#g-shade)" d="M50 96 C44 84 47 66 58 58.5 C63 55.5 77 55.5 82 58.5 C93 66 96 84 90 96 Z"/>
       <path class="light" d="M56.5 58 C59.5 62.5 60.5 67 62.8 65 C63.4 70.2 66 73.4 67.6 70.2 C68.2 74.4 71.8 74.4 72.4 70.2 C74 73.4 76.6 70.2 77.2 65 C79.5 67 80.5 62.5 83.5 58 C76 61.5 64 61.5 56.5 58 Z"/>
-      <g><path class="fur" d="M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z"/>
-        <path fill="url(#g-legpt)" d="M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z"/>
+      <path class="cz cz-bib" d="M58 60 C62 66 64 74 70 76 C76 74 78 66 82 60 C76 62.5 64 62.5 58 60 Z"/>
+      <g><path class="fur" d="M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z"/>${coat('M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z', 1)}
+        <path class="legpt" fill="url(#g-legpt)" d="M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z"/>${sock('M59.6 71 C58.8 80 58.6 88 58.8 94.6 L69.4 94.6 C69.4 88 69.6 80 69.8 72 Z')}
         <ellipse class="paw edge" cx="64.1" cy="94.8" rx="5.8" ry="2.8"/></g>
-      <g class="paw-r"><path class="fur" d="M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z"/>
-        <path fill="url(#g-legpt)" d="M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z"/>
+      <g class="paw-r"><path class="fur" d="M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z"/>${coat('M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z', 1)}
+        <path class="legpt" fill="url(#g-legpt)" d="M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z"/>${sock('M80.4 71 C81.2 80 81.4 88 81.2 94.6 L70.6 94.6 C70.6 88 70.4 80 70.2 72 Z')}
         <ellipse class="paw edge" cx="75.9" cy="94.8" rx="5.8" ry="2.8"/></g>
       <path d="M70 76 C70 84 70 89 70 94" stroke="rgba(70,45,30,.2)" stroke-width=".8" fill="none"/>
       ${tail('tail-sit', 'M90 90.5 C99 94.5 96.5 99.2 82 99 C70 98.8 60 98.2 51.5 96.4', 'g-tail-sit', 92, 92, 50, 97)}
@@ -91,7 +133,8 @@
     <g class="body-side">
       ${tail('tail-side', 'M42 60 C29 58 25 45 29 34 C31 28 37 26.5 39.5 30', 'g-tail-side', 42, 60, 36, 28, 6.6)}
       <g class="far">${leg('rh', 54, 71.5, true)}${leg('rf', 86, 71.5, false)}</g>
-      <path fill="url(#g-body)" class="edge" d="M40 63 C40 53 52 49 68 49 C84 49 97 53 97 64 C97 74 86 79 68 79 C52 79 40 74 40 63 Z"/>
+      <path fill="url(#g-body)" class="edge" d="M40 63 C40 53 52 49 68 49 C84 49 97 53 97 64 C97 74 86 79 68 79 C52 79 40 74 40 63 Z"/>${coat('M40 63 C40 53 52 49 68 49 C84 49 97 53 97 64 C97 74 86 79 68 79 C52 79 40 74 40 63 Z')}
+      <path class="cz cz-belly" d="M46 71 C58 79.5 82 79.5 95 69 C93 62 88 60 84 64 C74 70 60 70 50 66 C47 66 45.5 68 46 71 Z"/>
       <path fill="url(#g-shade)" d="M40 63 C40 53 52 49 68 49 C84 49 97 53 97 64 C97 74 86 79 68 79 C52 79 40 74 40 63 Z"/>
       <path class="light" d="M50 74 C60 79.5 80 79.5 90 73.5 C82 77 58 77.5 50 74 Z"/>
       <ellipse class="light" cx="91" cy="63" rx="6" ry="9"/>
@@ -100,7 +143,8 @@
 
     <!-- ===== Corps couché (dort, pétrit, mourant) ===== -->
     <g class="body-loaf">
-      <path fill="url(#g-body)" class="edge" d="M40 96.4 C36 83 48 73 70 73 C92 73 104 83 100 96.4 Z"/>
+      <path fill="url(#g-body)" class="edge" d="M40 96.4 C36 83 48 73 70 73 C92 73 104 83 100 96.4 Z"/>${coat('M40 96.4 C36 83 48 73 70 73 C92 73 104 83 100 96.4 Z')}
+      <path class="cz cz-belly" d="M74 96.4 C74 88 80 82 88 82 C96 82 101 89 100 96.4 Z"/>
       <path fill="url(#g-shade)" d="M40 96.4 C36 83 48 73 70 73 C92 73 104 83 100 96.4 Z"/>
       <ellipse class="paw edge knead knead-a" cx="82" cy="95.2" rx="5" ry="2.6"/>
       <ellipse class="paw edge knead knead-b" cx="92" cy="95.2" rx="5" ry="2.6"/>
@@ -114,19 +158,22 @@
     <!-- ===== Tête (de face, quelle que soit la pose) ===== -->
     <g class="head"><g class="head-look"><g class="head-inner">
       <g class="ear ear-l">
-        <path class="fur edge" d="M43 31 C40 19 41.5 7 46 1.5 C53.5 5 60.5 11.5 63 17 Z"/>
+        <path class="fur edge" d="M43 31 C40 19 41.5 7 46 1.5 C53.5 5 60.5 11.5 63 17 Z"/>${coat('M43 31 C40 19 41.5 7 46 1.5 C53.5 5 60.5 11.5 63 17 Z')}
         <path fill="url(#g-ear)" d="M43 31 C40 19 41.5 7 46 1.5 C53.5 5 60.5 11.5 63 17 Z"/>
         <path class="ear-in" d="M46.5 26 C45 18 45.8 11 48 7.5 C52.5 10 56.5 14 58.5 17.5 Z"/>
         <path class="tuft" d="M48.5 22 l3.4 -4.4 M49.8 25.4 l4.6 -3.8 M48 18.6 l2.6 -4"/>
       </g>
       <g class="ear ear-r">
-        <path class="fur edge" d="M97 31 C100 19 98.5 7 94 1.5 C86.5 5 79.5 11.5 77 17 Z"/>
+        <path class="fur edge" d="M97 31 C100 19 98.5 7 94 1.5 C86.5 5 79.5 11.5 77 17 Z"/>${coat('M97 31 C100 19 98.5 7 94 1.5 C86.5 5 79.5 11.5 77 17 Z')}
         <path fill="url(#g-ear)" d="M97 31 C100 19 98.5 7 94 1.5 C86.5 5 79.5 11.5 77 17 Z"/>
         <path class="ear-in" d="M93.5 26 C95 18 94.2 11 92 7.5 C87.5 10 83.5 14 81.5 17.5 Z"/>
         <path class="tuft" d="M91.5 22 l-3.4 -4.4 M90.2 25.4 l-4.6 -3.8 M92 18.6 l-2.6 -4"/>
       </g>
       <path fill="url(#g-head)" class="edge" d="M70 16 C87 16 100.5 26.5 100.5 41 C100.5 46 99.4 49.6 97.6 52.4 L101.4 55 L96.2 56.8 L98.6 60 L91.6 60.2 C86 64.2 78.6 65.8 70 65.8 C61.4 65.8 54 64.2 48.4 60.2 L41.4 60 L43.8 56.8 L38.6 55 L42.4 52.4 C40.6 49.6 39.5 46 39.5 41 C39.5 26.5 53 16 70 16 Z"/>
+      <path class="cz cz-tabby" fill="url(#g-tabby)" d="M58 18 C62 16.5 78 16.5 82 18 C80 25 76 30 70 31 C64 30 60 25 58 18 Z"/>
+      <path class="cz cz-patch" fill="url(#g-patch)" d="M70 16 C87 16 100.5 26.5 100.5 41 C100.5 46 99.4 49.6 97.6 52.4 L101.4 55 L96.2 56.8 L98.6 60 L91.6 60.2 C86 64.2 78.6 65.8 70 65.8 C61.4 65.8 54 64.2 48.4 60.2 L41.4 60 L43.8 56.8 L38.6 55 L42.4 52.4 C40.6 49.6 39.5 46 39.5 41 C39.5 26.5 53 16 70 16 Z"/><path class="cz cz-tortie" fill="url(#g-tortie)" d="M70 16 C87 16 100.5 26.5 100.5 41 C100.5 46 99.4 49.6 97.6 52.4 L101.4 55 L96.2 56.8 L98.6 60 L91.6 60.2 C86 64.2 78.6 65.8 70 65.8 C61.4 65.8 54 64.2 48.4 60.2 L41.4 60 L43.8 56.8 L38.6 55 L42.4 52.4 C40.6 49.6 39.5 46 39.5 41 C39.5 26.5 53 16 70 16 Z"/>
       <path fill="url(#g-mask)" d="M70 16 C87 16 100.5 26.5 100.5 41 C100.5 53 87 65.8 70 65.8 C53 65.8 39.5 53 39.5 41 C39.5 26.5 53 16 70 16 Z"/>
+      <path class="cz cz-blaze" d="M70 27 C67 33 66 40 65 46 C60 49 55 54 56 59.5 C60 63.5 65 65.6 70 65.8 C75 65.6 80 63.5 84 59.5 C85 54 80 49 75 46 C74 40 73 33 70 27 Z"/>
       <!-- saisons : bonnet (hiver ou froid), fleur (printemps) -->
       <g class="bonnet">
         <path d="M49.5 28 C50.5 11.5 89.5 11.5 90.5 28 C82 24.5 58 24.5 49.5 28 Z" fill="#e57373"/>
@@ -147,7 +194,7 @@
       <g class="eyes-all">
       <g class="eyes-open">
         <ellipse cx="59.5" cy="41" rx="7.3" ry="7.8" fill="url(#g-iris)"/>
-        <ellipse cx="80.5" cy="41" rx="7.3" ry="7.8" fill="url(#g-iris)"/>
+        <ellipse cx="80.5" cy="41" rx="7.3" ry="7.8" fill="url(#g-iris-b)"/>
         <g clip-path="url(#clip-eyes)"><g class="look">
           <ellipse class="pupil" cx="59.5" cy="41.6" rx="4" ry="5.2" fill="#17131c"/>
           <ellipse class="pupil" cx="80.5" cy="41.6" rx="4" ry="5.2" fill="#17131c"/>
@@ -380,17 +427,30 @@
     const mix = (c) => Math.round(c + (255 - c) * k);
     return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
   };
+  // Mélange de deux couleurs (k = part de la première)
+  const mix = (a, b, k) => {
+    const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+    const m = (s) => Math.round(((x >> s) & 255) * k + ((y >> s) & 255) * (1 - k));
+    return `rgb(${m(16)}, ${m(8)}, ${m(0)})`;
+  };
   const luminance = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; };
-  function applyCatColors(el, c) {
+  const COAT_CLASSES = ['coat-tigre', 'coat-taches', 'coat-ecaille', 'white-1', 'white-2'];
+  function applyCatColors(el, c, look = null) {
+    const k = look || {};
+    const eye = k.eye || c.eye, eye2 = k.eye2 || eye, white = k.white || 0;
     const vars = {
-      '--fur': c.fur, '--fur-light': c.light, '--point': c.point, '--mask': c.mask,
-      '--eye': c.eye, '--eye-hi': lighten(c.eye, 0.6),
-      '--paw': c.point,
+      '--fur': c.fur, '--fur-light': white ? '#fffdf9' : c.light, '--point': c.point, '--mask': c.mask,
+      '--eye': eye, '--eye-hi': lighten(eye, 0.6), '--eye2': eye2, '--eye2-hi': lighten(eye2, 0.6),
+      '--stripe': mix(c.point, c.fur, 0.72), '--patch': k.patch || c.fur, '--patch2': k.patch2 || c.point,
+      '--paw': white ? '#fff6ee' : c.point,
       '--muzzle-o': (1 - c.mask).toFixed(2),
       '--nose': c.mask >= 0.8 ? '#6e4a50' : '#e98ea0',
       '--whisker': c.mask >= 0.8 || luminance(c.fur) < 0.45 ? '#ffffff' : 'rgba(58,45,38,.5)'
     };
-    for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
+    for (const [name, v] of Object.entries(vars)) el.style.setProperty(name, v);
+    el.classList.remove(...COAT_CLASSES);
+    if (k.pattern && k.pattern !== 'uni') el.classList.add('coat-' + k.pattern);
+    if (white) el.classList.add('white-' + white);
   }
 
   // Chaque chat de la page reçoit ses propres identifiants de dégradés (sinon ils partageraient les couleurs du premier)

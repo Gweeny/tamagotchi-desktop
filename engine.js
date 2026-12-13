@@ -67,6 +67,37 @@ const COLORS = {
 // Paliers d'humeur affichée (sur la jauge la plus basse, hors énergie)
 //  >= 90 : heureux de fou · >= 70 : heureux · >= 50 : sourit · >= 30 : fait la gueule
 //  >= 15 : dramatique · > 0 : mourant (si c'est la faim ou la santé) · 0 : mort
+// Motifs du pelage (en plus de la couleur de la robe) : motif, blanc, yeux
+const COATS = {
+  patterns: { uni: 'Uni', tigre: 'Tigré', taches: 'Taches', ecaille: 'Écaille de tortue' },
+  white: ['Pas de blanc', 'Chaussettes et plastron', 'Beaucoup de blanc'],
+  eyes: { vert: 'Verts', dore: 'Dorés', bleu: 'Bleus', vairon: 'Vairons' }
+};
+const EYES = { vert: '#7cc36a', dore: '#e8b23a', bleu: '#5aa9e6' };
+const DEFAULT_COAT = { pattern: 'uni', patch: null, white: 0, eyes: null };
+// Robe vérifiée (ce qui vient du disque ou d'un ami n'est jamais pris tel quel)
+function cleanCoat(c) {
+  if (!c || typeof c !== 'object') return { ...DEFAULT_COAT };
+  const pattern = COATS.patterns[c.pattern] ? c.pattern : 'uni';
+  return {
+    pattern,
+    patch: pattern === 'taches' && COLORS[c.patch] ? c.patch : null,
+    white: [0, 1, 2].includes(c.white) ? c.white : 0,
+    eyes: COATS.eyes[c.eyes] ? c.eyes : null
+  };
+}
+// Ce qu'il faut pour le dessiner : couleurs des taches et des yeux
+function coatLook(colorKey, coat) {
+  const c = cleanCoat(coat), base = COLORS[colorKey] || COLORS.roux;
+  const eye = c.eyes === 'vairon' ? EYES.bleu : c.eyes ? EYES[c.eyes] : base.eye;
+  const eye2 = c.eyes === 'vairon' ? EYES.dore : eye;
+  let patch = null, patch2 = null;
+  if (c.pattern === 'taches') patch = (COLORS[c.patch] || (colorKey === 'blanc' ? COLORS.roux : COLORS.blanc)).fur;
+  // écaille : plaques rousses + mèches crème (sur noir) ou brun foncé (sur robe claire)
+  if (c.pattern === 'ecaille') { patch = '#d9782f'; patch2 = ['noir', 'gris', 'siamois'].includes(colorKey) ? '#e9b77a' : '#3b2a26'; }
+  return { pattern: c.pattern, white: c.white, patch, patch2, eye, eye2 };
+}
+
 const TIERS = [[90, 'ecstatic'], [70, 'happy'], [50, 'smile'], [30, 'grumpy'], [15, 'dramatic']];
 
 const GAMES = { ball: 'à la balle', wand: 'avec la ficelle', solo: 'tout seul' };
@@ -120,10 +151,11 @@ function log(st, text, t) {
   if (st.history.length > HISTORY_MAX) st.history.length = HISTORY_MAX;
 }
 
-function createCat(name, color, now = Date.now(), personality = null) {
+function createCat(name, color, now = Date.now(), personality = null, coat = null) {
   const st = {
     version: 3,
     name, color,
+    coat: cleanCoat(coat),
     born: now,
     lastUpdate: now, // heure réelle de la dernière mise à jour
     clock: now,      // heure du jeu (égale à l'heure réelle, sauf en mode accéléré)
@@ -444,6 +476,7 @@ function isValidState(st) {
   if (st.personality === undefined) st.personality = null; // à choisir (on le demandera)
   if (st.version === 3 && !Array.isArray(st.poops)) { st.poops = []; st.nextPoopAt = nextPoopTime(st.lastUpdate); st.petSeconds = 0; }
   cleanFriends(st);
+  st.coat = cleanCoat(st.coat); // anciennes sauvegardes : robe unie
   return st.version === 3
     && typeof st.name === 'string' && !!COLORS[st.color]
     && Number.isFinite(st.born) && Number.isFinite(st.lastUpdate) && Number.isFinite(st.fat)
@@ -454,5 +487,5 @@ function isValidState(st) {
 
 module.exports = {
   NEEDS, COLORS, GAMES, PERSONALITIES, createCat, update, act, expression, needIcon, isValidState, isNight,
-  stage, weightKg, bodyLabel, befriend, syncFriend, friendTier, FRIEND_PER_MIN
+  stage, weightKg, bodyLabel, COATS, cleanCoat, coatLook, befriend, syncFriend, friendTier, FRIEND_PER_MIN
 };
