@@ -39,6 +39,7 @@ const $ = (id) => document.getElementById(id);
 const cat = $('cat');
 const svg = () => cat.querySelector('svg');
 const bubble = $('bubble'), zzz = $('zzz'), panel = $('panel'), grave = $('grave'), pension = $('pension');
+const ballSpinEl = document.querySelector('#ball .spin');
 const ballEl = $('ball'), wandEl = $('wand'), toyMouseEl = $('toy-mouse'), hintEl = $('game-hint'), tagEl = $('tag');
 const poufFrontEl = $('pouf-front'); poufFrontEl.innerHTML = window.CAT_PROPS.treeFront;
 const bottleEl = $('bottle');
@@ -1861,7 +1862,7 @@ function playTreeBall() {
 // =====================================================================
 //  Jeux
 // =====================================================================
-const ball = { x: 0, y: 0, vx: 0, vy: 0, r: 11, held: false, inMouth: false, visible: false };
+const ball = { x: 0, y: 0, vx: 0, vy: 0, rot: 0, w: 0, sq: 0, sqv: 0, r: 17, held: false, inMouth: false, visible: false };
 const toy = { x: 0, y: 0, px: 0, py: 0, speed: 0 };      // jouet au bout de la ficelle
 const mouseToy = { x: 0, y: 0, vx: 0, vy: 0 };           // souris jouet (jeu solo)
 const ROPE = 120;
@@ -1872,9 +1873,8 @@ function startGame(name) {
   override = null;
   if (!(s.onPouf && s.spotKind === 'tree')) s.onPouf = false; // dans l'arbre : il en redescend en sautant (updateGame)
   game = { name, phase: 'wait', since: performance.now(), lastAction: performance.now(), pose: null, happy: false, engaged: false, catchUntil: 0 };
-  const mp = mouthPoint();
   if (name === 'ball') {
-    Object.assign(ball, { x: mp.x + (s.faceLeft ? -40 : 40), y: floorY - ball.r, vx: 0, vy: 0, held: false, inMouth: false, visible: true });
+    Object.assign(ball, { x: clamp(catCenter() + (s.faceLeft ? -1 : 1) * (cw / 2 + ball.r + 8), ball.r, W - ball.r), y: floorY - ball.r, vx: 0, vy: 0, held: false, inMouth: false, visible: true });
     hint('Attrape la balle et lance-la ! · Clic droit sur le chat pour arrêter');
   } else if (name === 'wand') {
     document.body.classList.add('wand-mode');
@@ -1945,15 +1945,25 @@ function updateGame(dt, now) {
 // ---- Balle : je la lance, il va la chercher et me la rapporte ----
 function updateBall(dt, now) {
   if (ball.inMouth) {
-    const m = mouthPoint(); ball.x = m.x + (s.faceLeft ? -4 : 4); ball.y = m.y + 4; ball.vx = ball.vy = 0;
+    // tenue au bout du museau (elle est devant lui : pas en plein sur sa figure)
+    const m = mouthPoint(); ball.x = m.x + (s.faceLeft ? -1 : 1) * ball.r * 0.75; ball.y = m.y + ball.r * 0.35; ball.vx = ball.vy = 0;
   } else if (!ball.held) {
     ball.vy += GRAVITY * 0.8 * dt;
     ball.x += ball.vx * dt; ball.y += ball.vy * dt;
-    if (ball.y + ball.r > floorY) { ball.y = floorY - ball.r; ball.vy = Math.abs(ball.vy) > 120 ? -ball.vy * 0.62 : 0; ball.vx *= 0.985; }
+    if (ball.y + ball.r > floorY) {
+      if (ball.vy > 120) ball.sq = Math.min(0.12, ball.vy / 6000); // elle s'écrase en touchant le sol…
+      ball.y = floorY - ball.r; ball.vy = Math.abs(ball.vy) > 120 ? -ball.vy * 0.62 : 0; ball.vx *= 0.985;
+    }
     if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = Math.abs(ball.vy) * 0.6; }
     if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = Math.abs(ball.vx) * 0.7; }
     if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx) * 0.7; }
-  }
+    // Elle tourne : au sol elle roule sans glisser (vitesse / rayon) ; en l'air elle garde sa rotation
+    if (ball.y + ball.r >= floorY - 0.5) ball.w = ball.vx / ball.r;
+    ball.rot += ball.w * dt;
+  } else ball.w = 0;
+  // … puis reprend sa forme en rebondissant un peu (petit ressort amorti)
+  ball.sqv += (-ball.sq * 900 - ball.sqv * 22) * dt; ball.sq += ball.sqv * dt;
+  if (Math.abs(ball.sq) < 0.002 && Math.abs(ball.sqv) < 0.05) ball.sq = ball.sqv = 0;
 
   const catX = catCenter();
   const ballMoving = Math.hypot(ball.vx, ball.vy) > 30;
@@ -1983,7 +1993,8 @@ function updateBall(dt, now) {
     const home2 = clamp(game.home ?? catX, cw / 2 + 10, W - cw / 2 - 10);
     if (runTo(home2, TROT) && s.onFloor) {
       ball.inMouth = false; game.phase = 'wait'; game.lastAction = now;
-      ball.x += s.faceLeft ? -25 : 25; ball.y = floorY - ball.r;
+      // il la pose bien devant lui, pas sous son corps : on peut la reprendre sans le déplacer
+      ball.x = clamp(catCenter() + (s.faceLeft ? -1 : 1) * (cw / 2 + ball.r + 8), ball.r, W - ball.r); ball.y = floorY - ball.r;
       icon('note', 1200);
     }
   }
@@ -1999,6 +2010,7 @@ function releaseBall() {
   ball.held = false;
   const v = throwVelocity();
   ball.vx = v.vx * 0.8; ball.vy = v.vy * 0.8;
+  ball.w = ball.vx / ball.r * 0.5; // lancée, elle part en tournant
   if (game) { game.home = ball.x; game.thrown = true; game.lastAction = performance.now(); }
   if (!ballEl.matches(':hover')) window.desk.setClickable(false);
 }
@@ -2067,6 +2079,17 @@ function updateSolo(dt, now) {
 function drawGame() {
   const g = game;
   ballEl.style.display = g && g.name === 'ball' && ball.visible ? 'block' : 'none';
+  ballEl.classList.toggle('in-mouth', !!(g && ball.inMouth)); // dans sa gueule, elle paraît plus petite (on voit sa tête)
+  if (g && g.name === 'ball') {
+    ballSpinEl.style.transform = `rotate(${ball.rot.toFixed(3)}rad)`;
+    // En vol, elle s'étire dans le sens de sa course (plus elle va vite, plus elle s'allonge, à volume égal) ;
+    // en touchant le sol, elle s'écrase en restant posée dessus. Au sol, quand elle roule, elle reste ronde.
+    const airborne = !ball.held && !ball.inMouth && ball.y + ball.r < floorY - 1;
+    const speed = Math.hypot(ball.vx, ball.vy), k = airborne ? Math.min(0.08, speed / 12000) : 0;
+    const a = Math.atan2(ball.vy, ball.vx).toFixed(3), q = ball.sq;
+    ballEl.style.transform = `translateY(${(q * ball.r).toFixed(2)}px) scale(${(1 + q).toFixed(3)}, ${(1 - q).toFixed(3)}) `
+      + `rotate(${a}rad) scale(${(1 + k).toFixed(3)}, ${(1 / (1 + k)).toFixed(3)}) rotate(${-a}rad)`;
+  }
   if (g && g.name === 'ball') { ballEl.style.left = (ball.x - ball.r) + 'px'; ballEl.style.top = (ball.y - ball.r) + 'px'; }
 
   const wand = g && g.name === 'wand' && mouse.inside;
